@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- Artifact registry (`evidence_lib.py`) path lookup now accepts `\`
+  separators, `./` and repeated `/`, and an `evidence/` (or configured
+  evidence-dir) prefix. Handoff patterns use a `{team}` token that never
+  matches the reserved `shared` folder, so cross-team files under
+  `generate/handoff/shared/` no longer resolve as a team bundle. Copies of
+  `security-brief.md` and `risks.json` in a team bundle are registered as
+  optional.
+
 ## [1.2.1] - 2026-12-15
 
 ### Fixed

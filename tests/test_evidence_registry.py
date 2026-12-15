@@ -21,15 +21,17 @@ WRITING_COMMANDS = ("init", "scan", "discover", "report", "assess", "generate", 
 # section. Each one is documented elsewhere in the same command file.
 NOT_IN_OUTPUTS = {
     "**/.gitkeep",                                      # init step 6: "a .gitkeep in every empty subdirectory"
-    "generate/handoff/*/capabilities/BC-*/context.md",  # finish Part C bundle tree
-    "generate/handoff/*/capabilities/BC-*/files.txt",
-    "generate/handoff/*/capabilities/BC-*/qa-brief.md",
-    "generate/handoff/*/risk-overview.json",
-    "generate/handoff/*/spec-seeds/BC-*-spec-seed.md",
-    "generate/handoff/*/reports/dev-slice.md",
-    "generate/handoff/*/reports/sdet-slice.md",
-    "generate/handoff/*/reports/security-slice.md",
-    "generate/handoff/*/open-questions.md",
+    "generate/handoff/{team}/capabilities/BC-*/context.md",  # finish Part C bundle tree
+    "generate/handoff/{team}/capabilities/BC-*/files.txt",
+    "generate/handoff/{team}/capabilities/BC-*/qa-brief.md",
+    "generate/handoff/{team}/capabilities/BC-*/security-brief.md",
+    "generate/handoff/{team}/capabilities/BC-*/risks.json",
+    "generate/handoff/{team}/risk-overview.json",
+    "generate/handoff/{team}/spec-seeds/BC-*-spec-seed.md",
+    "generate/handoff/{team}/reports/dev-slice.md",
+    "generate/handoff/{team}/reports/sdet-slice.md",
+    "generate/handoff/{team}/reports/security-slice.md",
+    "generate/handoff/{team}/open-questions.md",
 }
 
 PLACEHOLDERS = (
@@ -57,7 +59,13 @@ def expand(token):
 
 def sample(pattern):
     """A concrete path matching `pattern`."""
-    return "/".join("x" if seg == "**" else seg.replace("*", "001") for seg in pattern.split("/"))
+    def seg(s):
+        if s == "**":
+            return "x"
+        if s == el.TEAM_TOKEN:
+            return "team-a"
+        return s.replace("*", "001")
+    return "/".join(seg(s) for s in pattern.split("/"))
 
 
 def outputs_section(command):
@@ -82,7 +90,7 @@ def tail_matches(token, pattern):
     p = pattern.split("/")
     if len(t) > len(p) or "**" in p[-len(t):]:
         return False
-    return all(fnmatch.fnmatchcase(ts, ps) for ts, ps in zip(t, p[-len(t):]))
+    return all(el.match_segment(ps, ts) for ts, ps in zip(t, p[-len(t):]))
 
 
 def resolves(token):
@@ -91,6 +99,114 @@ def resolves(token):
 
 def file_tokens(text):
     return set(re.findall(r"[\w<>{}./-]*[\w>}-]\.(?:md|json|txt|mmd)\b", text))
+
+
+class PathNormalization(unittest.TestCase):
+    """`lookup()` accepts the path spellings callers actually produce."""
+
+    THREAT = "security/threats/BC-001.json"
+
+    def test_spellings_resolve_to_one_entry(self):
+        want = [a.pattern for a in el.lookup(self.THREAT)]
+        self.assertEqual(len(want), 1)
+        for path in (
+            "security\\threats\\BC-001.json",       # Windows separators
+            "./security/threats/BC-001.json",        # leading ./
+            ".\\security\\threats\\BC-001.json",
+            "security//threats/./BC-001.json",       # repeated / and . segments
+            "security/threats/BC-001.json/",         # trailing /
+            "evidence/security/threats/BC-001.json", # default evidence dir prefix
+            "./evidence\\security/threats/BC-001.json",
+        ):
+            self.assertEqual([a.pattern for a in el.lookup(path)], want, path)
+
+    def test_exactly_what_is_stripped(self):
+        n = el.normalize
+        self.assertEqual(n("a\\b"), "a/b")
+        self.assertEqual(n("./a/./b//c/"), "a/b/c")
+        self.assertEqual(n("evidence/INDEX.md"), "INDEX.md")
+        self.assertEqual(n("evidence/evidence/x"), "evidence/x")  # stripped once only
+        self.assertEqual(n("evidence"), "evidence")               # the dir alone is kept
+        self.assertEqual(n("evidencex/INDEX.md"), "evidencex/INDEX.md")  # whole segments only
+        self.assertEqual(n("../evidence/INDEX.md"), "../evidence/INDEX.md")
+        self.assertEqual(n("/abs/evidence/INDEX.md"), "/abs/evidence/INDEX.md")
+        self.assertEqual(n("C:\\repo\\INDEX.md"), "/C:/repo/INDEX.md")
+
+    def test_absolute_and_parent_paths_match_nothing(self):
+        for path in ("/INDEX.md", "\\INDEX.md", "C:\\INDEX.md", "/x/.gitkeep",
+                     "../INDEX.md", "discovery/../INDEX.md"):
+            self.assertEqual(el.lookup(path), [], path)
+
+    def test_custom_evidence_dir_prefix(self):
+        path = "docs/audit/security/threats/BC-001.json"
+        self.assertEqual(el.lookup(path), [])
+        for d in ("docs/audit", "./docs/audit/", "docs\\audit"):
+            self.assertEqual(el.normalize(path, d), self.THREAT, d)
+            self.assertEqual(len(el.lookup(path, evidence_dir=d)), 1, d)
+        # with a custom dir, a leading `evidence/` is not special
+        self.assertEqual(el.lookup("evidence/" + self.THREAT, evidence_dir="docs/audit"), [])
+
+    def test_evidence_dir_named_like_a_registry_segment(self):
+        # The as-given path wins; the prefix is stripped only when that misses.
+        want = ["reports/stakeholder-report.md"]
+        for path in ("reports/stakeholder-report.md", "reports/reports/stakeholder-report.md",
+                     "reports\\reports\\stakeholder-report.md"):
+            self.assertEqual([a.pattern for a in el.lookup(path, evidence_dir="reports")], want, path)
+            self.assertTrue(el.match(want[0], path, evidence_dir="reports"), path)
+        cases = {"qa": "qa/test-inventory.json", "risk": "risk/unified-risk-map.json",
+                 "generate": "generate/security-prompts.md"}
+        for d, rel in cases.items():
+            for path in (rel, f"{d}/{rel}"):
+                self.assertEqual([a.pattern for a in el.lookup(path, evidence_dir=d)], [rel], (d, path))
+
+    def test_no_pattern_starts_with_the_default_dir(self):
+        for a in el.ARTIFACTS:
+            self.assertNotEqual(a.pattern.split("/")[0], el.DEFAULT_EVIDENCE_DIR, a.pattern)
+
+
+class TeamToken(unittest.TestCase):
+    """`{team}` matches one handoff team id; `shared` is reserved."""
+
+    def test_token_matches_one_whole_segment(self):
+        p = "generate/handoff/{team}/README.md"
+        self.assertTrue(el.match(p, "generate/handoff/team-a/README.md"))
+        self.assertTrue(el.match(p, "generate/handoff/unassigned/README.md"))
+        self.assertFalse(el.match(p, "generate/handoff/README.md"))
+        self.assertFalse(el.match(p, "generate/handoff/a/b/README.md"))
+
+    def test_shared_is_reserved(self):
+        self.assertIn("shared", el.RESERVED_TEAM_IDS)
+        self.assertFalse(el.match_segment(el.TEAM_TOKEN, "shared"))
+        self.assertFalse(el.match_segment(el.TEAM_TOKEN, ""))
+        self.assertEqual(el.lookup("generate/handoff/shared/README.md"), [])
+        self.assertEqual(el.lookup("generate/handoff/shared/open-questions.md"), [])
+
+    def test_shared_files_resolve_to_their_own_entries(self):
+        for name in ("compliance-gaps.md", "infrastructure.md"):
+            path = f"generate/handoff/shared/{name}"
+            self.assertEqual([a.pattern for a in el.lookup(path)], [path])
+
+    def test_team_bundle_files_resolve(self):
+        for rel in ("README.md", "open-questions.md", "capabilities/BC-001/security-brief.md",
+                    "capabilities/BC-001/risks.json"):
+            hits = el.lookup(f"generate/handoff/team-a/{rel}")
+            self.assertEqual(len(hits), 1, rel)
+            self.assertEqual(hits[0].phase, "finish")
+
+    def test_capability_copies_are_optional_and_mirror_their_source(self):
+        for name in ("security-brief.md", "risks.json"):
+            copy = el.lookup(f"generate/handoff/team-a/capabilities/BC-001/{name}")[0]
+            src = el.lookup(f"generate/capability-contexts/BC-001/{name}")[0]
+            self.assertTrue(copy.optional, name)
+            self.assertEqual(copy.when, src.when, name)
+
+    def test_token_only_in_handoff_team_position(self):
+        for a in el.ARTIFACTS:
+            segs = a.pattern.split("/")
+            for i, s in enumerate(segs):
+                if "{" in s:
+                    self.assertEqual(s, el.TEAM_TOKEN, a.pattern)
+                    self.assertEqual(segs[:i], ["generate", "handoff"], a.pattern)
 
 
 class RegistryIsWellFormed(unittest.TestCase):

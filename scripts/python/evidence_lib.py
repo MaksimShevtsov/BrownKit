@@ -11,7 +11,11 @@ directory. Stdlib only; Python >= 3.9.
 
 Pattern syntax: paths are relative to the evidence dir and use `/`.
 `*` matches within one path segment; `**` matches zero or more whole
-segments. There is no other wildcard.
+segments; `{team}` matches one whole segment naming a handoff team (any
+name except `shared`, see TEAM_TOKEN). There is no other wildcard.
+
+Paths given to `match()` and `lookup()` are normalized first, see
+`normalize()`.
 """
 
 from __future__ import annotations
@@ -173,20 +177,27 @@ ARTIFACTS = (
     A("generate/spec-seeds/BC-*-spec-seed.md", "generate", "generate", "Functional specification seed",
       read_first=2, when="spec_seeds"),
     # handoff bundles (/finish Part C)
-    A("generate/handoff/*/README.md", "generate", "finish", "Team handoff bundle entry point"),
-    A("generate/handoff/*/capabilities/BC-*/context.md", "generate", "finish", "Owned capability context"),
-    A("generate/handoff/*/capabilities/BC-*/files.txt", "generate", "finish", "Owned capability file scope",
+    A("generate/handoff/{team}/README.md", "generate", "finish", "Team handoff bundle entry point"),
+    A("generate/handoff/{team}/capabilities/BC-*/context.md", "generate", "finish", "Owned capability context"),
+    A("generate/handoff/{team}/capabilities/BC-*/files.txt", "generate", "finish", "Owned capability file scope",
       optional=True),
-    A("generate/handoff/*/capabilities/BC-*/qa-brief.md", "generate", "finish", "Owned capability QA brief"),
-    A("generate/handoff/*/risk-overview.json", "generate", "finish", "Unified risk for owned capabilities",
+    A("generate/handoff/{team}/capabilities/BC-*/qa-brief.md", "generate", "finish", "Owned capability QA brief"),
+    # /finish copies capability contexts into the bundle; an agent that copies
+    # the whole capability-contexts/BC-NNN/ folder brings these two along.
+    # Tolerated, not required.
+    A("generate/handoff/{team}/capabilities/BC-*/security-brief.md", "generate", "finish",
+      "Owned capability security brief", when="assess", optional=True),
+    A("generate/handoff/{team}/capabilities/BC-*/risks.json", "generate", "finish",
+      "Owned capability risk slice", optional=True),
+    A("generate/handoff/{team}/risk-overview.json", "generate", "finish", "Unified risk for owned capabilities",
       when="assess"),
-    A("generate/handoff/*/spec-seeds/BC-*-spec-seed.md", "generate", "finish",
+    A("generate/handoff/{team}/spec-seeds/BC-*-spec-seed.md", "generate", "finish",
       "Spec seed for an owned capability", optional=True),
-    A("generate/handoff/*/reports/dev-slice.md", "generate", "finish", "Dev report filtered to the team"),
-    A("generate/handoff/*/reports/sdet-slice.md", "generate", "finish", "SDET report filtered to the team"),
-    A("generate/handoff/*/reports/security-slice.md", "generate", "finish",
+    A("generate/handoff/{team}/reports/dev-slice.md", "generate", "finish", "Dev report filtered to the team"),
+    A("generate/handoff/{team}/reports/sdet-slice.md", "generate", "finish", "SDET report filtered to the team"),
+    A("generate/handoff/{team}/reports/security-slice.md", "generate", "finish",
       "Security report filtered to the team", when="assess"),
-    A("generate/handoff/*/open-questions.md", "generate", "finish", "FLAG items and gaps for the team"),
+    A("generate/handoff/{team}/open-questions.md", "generate", "finish", "FLAG items and gaps for the team"),
     A("generate/handoff/shared/compliance-gaps.md", "generate", "finish",
       "Compliance gaps touching several teams", optional=True),
     A("generate/handoff/shared/infrastructure.md", "generate", "finish",
@@ -213,6 +224,57 @@ INIT_DIRS = (
 )
 
 
+# The team segment of handoff bundle paths. `/finish` writes one bundle per
+# team under generate/handoff/<team-id>/ and puts cross-team files in
+# generate/handoff/shared/. So `shared` is a reserved team id: it never names
+# a team, and files under shared/ never resolve as team bundle files. A
+# shared/README.md, which /finish does not write, is simply unregistered.
+TEAM_TOKEN = "{team}"
+RESERVED_TEAM_IDS = frozenset({"shared"})
+
+DEFAULT_EVIDENCE_DIR = "evidence"
+
+
+def _clean(path: str) -> list[str]:
+    """`\\` -> `/`, then split, dropping empty and `.` segments."""
+    return [s for s in path.replace("\\", "/").split("/") if s not in ("", ".")]
+
+
+def normalize(path: str, evidence_dir: str = DEFAULT_EVIDENCE_DIR) -> str:
+    """Turn a path as callers write it into a registry-relative path.
+
+    Exactly this, in order:
+    1. every `\\` becomes `/` (Windows and PowerShell callers);
+    2. empty and `.` segments are dropped, so `./x`, `x//y` and a trailing
+       `/` all reduce to `x` / `x/y`;
+    3. if the path then starts with the evidence dir's own segments
+       (`evidence_dir`, cleaned the same way; default `evidence`) followed by
+       at least one more segment, that prefix is stripped once. A falsy
+       `evidence_dir` skips this step.
+
+    Nothing else is touched. An absolute path (leading `/` or a drive such
+    as `C:`) keeps its leading `/` and is not stripped; it and any path with
+    a `..` segment match no pattern (see `match()`). No registry pattern
+    starts with `evidence`, so step 3 can't eat a real registry segment for
+    the default dir.
+    """
+    slashed = path.replace("\\", "/")
+    if slashed.startswith("/") or (len(slashed) > 1 and slashed[1] == ":"):
+        return "/" + "/".join(_clean(slashed))
+    segs = _clean(slashed)
+    prefix = _clean(evidence_dir) if evidence_dir else []
+    if prefix and len(segs) > len(prefix) and segs[:len(prefix)] == prefix:
+        segs = segs[len(prefix):]
+    return "/".join(segs)
+
+
+def match_segment(pattern_seg: str, seg: str) -> bool:
+    """One pattern segment (not `**`) against one path segment."""
+    if pattern_seg == TEAM_TOKEN:
+        return bool(seg) and seg not in RESERVED_TEAM_IDS
+    return fnmatch.fnmatchcase(seg, pattern_seg)
+
+
 def _match_segments(pat: list[str], path: list[str]) -> bool:
     if not pat:
         return not path
@@ -221,17 +283,50 @@ def _match_segments(pat: list[str], path: list[str]) -> bool:
         return any(_match_segments(pat[1:], path[i:]) for i in range(len(path) + 1))
     if not path:
         return False
-    return fnmatch.fnmatchcase(path[0], head) and _match_segments(pat[1:], path[1:])
+    return match_segment(head, path[0]) and _match_segments(pat[1:], path[1:])
 
 
-def match(pattern: str, path: str) -> bool:
-    """True when `path` (relative, `/`-separated) matches a registry pattern."""
-    return _match_segments(pattern.split("/"), path.strip("/").split("/"))
+def _match_normalized(pattern: str, norm: str) -> bool:
+    # Registry paths are relative to the evidence dir, so an absolute path or
+    # one with a `..` segment never matches.
+    segs = norm.split("/")
+    if not norm or norm.startswith("/") or ".." in segs:
+        return False
+    return _match_segments(pattern.split("/"), segs)
 
 
-def lookup(path: str) -> list[Artifact]:
-    """All registry entries matching `path` (a well-formed registry yields 0 or 1)."""
-    return [a for a in ARTIFACTS if match(a.pattern, path)]
+def _candidates(path: str, evidence_dir: str) -> list[str]:
+    """The path as given (steps 1-2 of `normalize()`), then, only if it
+    differs, with the evidence-dir prefix stripped (step 3).
+
+    The as-given form is tried first because an evidence dir may share its
+    name with a registry segment: with `evidence_dir="reports"`, the already
+    relative `reports/stakeholder-report.md` must not lose its `reports/`.
+    """
+    as_given = normalize(path, "")
+    stripped = normalize(path, evidence_dir)
+    return [as_given] if stripped == as_given else [as_given, stripped]
+
+
+def match(pattern: str, path: str, evidence_dir: str = DEFAULT_EVIDENCE_DIR) -> bool:
+    """True when `path` matches `pattern`, as given or with the evidence-dir
+    prefix stripped (see `lookup()` for the order)."""
+    return any(_match_normalized(pattern, c) for c in _candidates(path, evidence_dir))
+
+
+def lookup(path: str, evidence_dir: str = DEFAULT_EVIDENCE_DIR) -> list[Artifact]:
+    """All registry entries matching `path`. A well-formed registry yields
+    0 or 1 entries.
+
+    The path is normalized once. It is looked up as given first; only when
+    that finds nothing is the evidence-dir prefix stripped and the lookup
+    repeated (see `_candidates()`).
+    """
+    for norm in _candidates(path, evidence_dir):
+        hits = [a for a in ARTIFACTS if _match_normalized(a.pattern, norm)]
+        if hits:
+            return hits
+    return []
 
 
 def by_area(area: str) -> list[Artifact]:
