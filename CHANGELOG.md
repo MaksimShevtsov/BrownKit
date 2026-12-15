@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- Evidence layout docs now match what the commands write: `README.md`,
+  `docs/methodology.md` and `docs/phases/scan.md` list the signal files,
+  `analysis.md`, `coverage-summary.json`, `qa-gaps.json`, report side-cars,
+  `/finish` outputs and the real spec-seed name `BC-NNN-spec-seed.md`.
+- `/init` now creates `discovery/signals/` and `security/signals/`, which
+  `/scan` writes into.
+
+### Added
+- `scripts/python/evidence_lib.py`: artifact registry describing every path a
+  run writes under `evidence/` (library module, no CLI). Docs are tested
+  against it.
+
 ## [1.2.0] - 2026-09-03
 
 ### Added

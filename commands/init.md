@@ -221,7 +221,9 @@ Create (empty) directories so later phases can write without path errors:
 ```
 evidence/
 ├── discovery/
+│   └── signals/
 ├── security/
+│   ├── signals/
 │   ├── threats/
 │   ├── vulnerabilities/
 │   └── controls/
@@ -255,6 +257,7 @@ Output a concise recap:
 
 - `evidence/context.json`
 - `evidence/workflow.json`
+- `evidence/.gitignore`
 - `evidence/` directory tree with placeholders.
 
 # Acceptance gates

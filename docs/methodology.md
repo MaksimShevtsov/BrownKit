@@ -39,14 +39,14 @@ per-phase spec in [`phases/`](phases/).
 
 | Phase | Writes |
 |---|---|
-| `/init`     | `context.json`, `workflow.json`, empty `evidence/` tree |
-| `/scan`     | `candidates.md`, signal files under `discovery/signals/`, `security/*`, `qa/*` |
-| `/discover` | `l1-capabilities.md`, `l2-capabilities.md`, `domain-model.md`, `coverage.md`, `blueprint-comparison.md`, `qa-context.json` |
-| `/report`   | 4 always-emitted reports, 1 conditional (security), 3 side-cars when `/assess` has run |
-| `/assess`   | STRIDE threat files, `vulnerabilities/catalog.json`, `control-map.json`, `risk-scores.json`, `qa-risk-scores.json`, `unified-risk-map.json`, `cross-capability-risks.json`, `gaps.json` |
-| `/generate` | `capability-contexts/BC-*/`, `security-prompts.md`, `spec-seeds/BC-*.md` |
-| `/scaffold` | `.agents/skills/`, `.agents/subagents/`, `.agents/agent.md`, `scaffold/run-manifest.json`, per-client copies |
-| `/finish`   | `acceptance-check.md`, `manifest.json`, per-team handoff bundles |
+| `/init`     | `context.json`, `workflow.json`, `.gitignore`, empty `evidence/` tree |
+| `/scan`     | `candidates.md`, `discovery/signals/s1-packages.json`, `s2-schema.json`, `s3-entrypoints.json`, `s4-frontend.json`, `security-signals.json`, `security-dependencies.json`, `security/signals/ss1-static.json`, `ss3-config.json`, `ss4-data-sensitivity.json`, `qa-signals.json`, `test-inventory.json`, `coverage-map.json`, `testability-findings.json`, `environment-map.json`, `ci-map.json`, `flaky-tests.json` |
+| `/discover` | `analysis.md`, `coverage.md`, `coverage-summary.json`, `l1-capabilities.md`, `l2-capabilities.md`, `domain-model.md`, `blueprint-comparison.md`, `qa-context.json`, optional `dependency-graph.mmd` |
+| `/report`   | `stakeholder-report.md`, `architect-report.md`, `dev-report.md`, `sdet-report.md`; when `/assess` has run also `security-report.md` and side-cars `domain-model-secured.md`, `security-risk-map.json`, `threat-catalog.json` |
+| `/assess`   | `threats/BC-NNN.json`, `vulnerabilities/catalog.json`, `control-map.json`, `risk-scores.json`, `cross-capability-risks.json`, `gaps.json`, `qa-risk-scores.json`, `qa-gaps.json`, `unified-risk-map.json` |
+| `/generate` | `capability-contexts/BC-NNN/` (`context.md`, `files.txt`, `qa-brief.md`, `security-brief.md`, `risks.json`), `security-prompts.md`, `spec-seeds/BC-NNN-spec-seed.md` |
+| `/scaffold` | `scaffold/run-manifest.json`, `scaffold/instructions.md`, `scaffold/prompts/`, `scaffold/hooks/`; outside `evidence/`: `.agents/skills/`, `.agents/subagents/`, `.agents/agent.md`, per-client copies |
+| `/finish`   | `acceptance-check.md`, `README.md`, `manifest.json`, per-team handoff bundles under `generate/handoff/` |
 
 ## Brownfield vs. greenfield
 
