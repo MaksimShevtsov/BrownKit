@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-15
+
 ### Fixed
 - Evidence layout docs now match what the commands write: `README.md`,
   `docs/methodology.md` and `docs/phases/scan.md` list the signal files,
