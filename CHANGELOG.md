@@ -13,6 +13,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   doesn't know show as `unregistered`. `--outline` lists a file's headings
   or top-level JSON keys; `--status` gives per-area counts. A missing or
   empty evidence folder exits 0 with `not initialized`.
+- Provenance primitives in `evidence_lib.py`, not yet called by any command:
+  - a BrownKit frontmatter block for BrownKit's own markdown (a restricted
+    YAML subset with a stdlib parser and emitter), defined in
+    `docs/schemas/frontmatter.md` and `frontmatter.schema.json`;
+  - a content hash that ignores BrownKit's block and CRLF/LF differences;
+  - an injectable clock (`--now`, then `BROWNKIT_NOW`);
+  - a per-artifact `inputs` table that records what each artifact is
+    derived from.
+
+  Tests show that a block on the stamped markdown leaves the gate verdict
+  and all 14 acceptance criteria unchanged.
 
 ### Fixed
 - Artifact registry (`evidence_lib.py`) path lookup now accepts `\`

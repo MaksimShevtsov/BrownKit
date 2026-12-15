@@ -12,6 +12,11 @@ and write against them.
 | [`unified-risk-map.schema.json`](unified-risk-map.schema.json) | `/assess` (Phase 4–6) | `/report`, `/generate`, `/finish`, dashboards |
 | [`manifest.schema.json`](manifest.schema.json) | `/finish` | external consumers (CI, dashboards) |
 
+[`frontmatter.md`](frontmatter.md) and
+[`frontmatter.schema.json`](frontmatter.schema.json) define the provenance
+block at the top of BrownKit's own markdown artifacts. It is not a JSON
+artifact: the schema describes the block after parsing.
+
 ## Validating manually
 
 ```bash

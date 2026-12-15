@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Shared evidence-tree library: the artifact registry.
+"""Shared evidence-tree library: the artifact registry, plus the frontmatter,
+hashing and clock primitives the evidence scripts share.
 
 The registry is the single source of truth for what a BrownKit run writes
 under `evidence/`. Docs (README "Evidence layout", docs/methodology.md, each
@@ -16,12 +17,23 @@ name except `shared`, see TEAM_TOKEN). There is no other wildcard.
 
 Paths given to `match()` and `lookup()` are normalized first, see
 `normalize()`.
+
+Provenance primitives (frontmatter, `content_hash`, `now`) are described
+in their own sections below; the frontmatter format is user documentation
+in docs/schemas/frontmatter.md.
 """
 
 from __future__ import annotations
 
+import datetime as _dt
 import fnmatch
-from dataclasses import dataclass
+import hashlib
+import json
+import os
+import re
+import stat
+import tempfile
+from dataclasses import dataclass, replace
 from typing import Optional
 
 # Areas, in INDEX.md order. `commands` are the phases that write into the area.
@@ -70,6 +82,7 @@ class Artifact:
     stamp: bool = False           # stamp-eligible markdown (gets BrownKit frontmatter)
     when: Optional[str] = None    # condition under which the artifact is written
     optional: bool = False        # may be absent even when `when` holds
+    inputs: tuple = ()            # what it is derived from; see INPUTS below
 
 
 A = Artifact
@@ -213,6 +226,138 @@ ARTIFACTS = (
     A("scaffold/hooks/*.json", "scaffold", "scaffold", "Staged hook definition", optional=True),
 )
 
+# --- inputs: what each artifact is derived from -----------------------------
+#
+# Each value lists registry patterns (exactly as written in ARTIFACTS) and
+# named external sources (EXTERNAL_INPUTS). The table says which upstream
+# content an artifact depends on, so a change upstream can later be shown as
+# a reason the artifact may be out of date. Only declared here; nothing
+# hashes or records the inputs yet.
+#
+# An input is listed only when the producing command's prompt names it (or
+# states the dependency in so many words); tests pin each entry to that
+# text, so the table can't claim a dependency the pipeline doesn't have.
+#
+# workflow.json is deliberately never an input: every phase rewrites it, so
+# depending on it would make everything look changed after every run.
+
+# External sources: the analyzed code itself, and the optional files a user
+# registers in context.json -> inputs (one name per key of that object).
+EXTERNAL_INPUTS = {
+    "codebase": "The analyzed source tree (context.json codebase path)",
+    "inputs.ndepend_export": "NDepend export registered in context.json",
+    "inputs.db_schema_export": "Database schema export registered in context.json",
+    "inputs.coverage_report": "Coverage report registered in context.json",
+    "inputs.flaky_test_history": "Flaky-test history registered in context.json",
+    "inputs.defect_export": "Defect export registered in context.json",
+    "inputs.entry_point_list": "Entry-point list registered in context.json",
+}
+
+_SIG = ("discovery/signals/s1-packages.json", "discovery/signals/s2-schema.json",
+        "discovery/signals/s3-entrypoints.json", "discovery/signals/s4-frontend.json")
+_DM, _L1, _L2 = "discovery/domain-model.md", "discovery/l1-capabilities.md", "discovery/l2-capabilities.md"
+_COV = "discovery/coverage.md"
+_THREATS, _CATALOG = "security/threats/BC-*.json", "security/vulnerabilities/catalog.json"
+_CONTROLS, _SEC_RISK = "security/controls/control-map.json", "security/risk-scores.json"
+_XCAP, _SEC_GAPS = "security/cross-capability-risks.json", "security/gaps.json"
+_QA_CTX, _QA_SIG = "qa/qa-context.json", "qa/qa-signals.json"
+_QA_RISK, _QA_GAPS = "qa/qa-risk-scores.json", "qa/qa-gaps.json"
+_TESTABILITY = "qa/testability/testability-findings.json"
+_UNIFIED = "risk/unified-risk-map.json"
+_CTX = "generate/capability-contexts/BC-*/"
+
+INPUTS = {
+    # /scan reads the code (and registered exports) and rolls signals up
+    "discovery/signals/s1-packages.json": ("codebase", "inputs.ndepend_export"),
+    "discovery/signals/s2-schema.json": ("codebase", "inputs.db_schema_export"),
+    "discovery/signals/s3-entrypoints.json": ("codebase", "inputs.entry_point_list"),
+    "discovery/signals/s4-frontend.json": ("codebase",),
+    "discovery/candidates.md": _SIG,
+    "security/signals/ss1-static.json": ("codebase",),
+    "security/signals/ss3-config.json": ("codebase",),
+    "security/signals/ss4-data-sensitivity.json": ("codebase",),
+    "security/security-dependencies.json": ("codebase",),
+    "security/security-signals.json": ("security/signals/ss1-static.json", "security/signals/ss3-config.json",
+                                       "security/signals/ss4-data-sensitivity.json",
+                                       "security/security-dependencies.json"),
+    "qa/test-inventory.json": ("codebase",),
+    "qa/coverage/coverage-map.json": ("codebase", "inputs.coverage_report"),
+    "qa/testability/testability-findings.json": ("codebase",),
+    "qa/environments/environment-map.json": ("codebase",),
+    "qa/environments/ci-map.json": ("codebase",),
+    "qa/environments/flaky-tests.json": ("codebase", "inputs.flaky_test_history"),
+    "qa/qa-signals.json": ("qa/test-inventory.json", "qa/coverage/coverage-map.json", _TESTABILITY,
+                           "qa/environments/environment-map.json", "qa/environments/ci-map.json",
+                           "qa/environments/flaky-tests.json"),
+    # /discover
+    "discovery/analysis.md": ("discovery/candidates.md", "codebase"),
+    "discovery/l1-capabilities.md": ("discovery/analysis.md",),
+    "discovery/l2-capabilities.md": (_L1, "codebase"),
+    "discovery/coverage.md": (_L1, _L2, "codebase"),
+    "discovery/coverage-summary.json": (_COV,),
+    "discovery/domain-model.md": (_L1, _L2, "security/security-signals.json", _QA_SIG),
+    "discovery/blueprint-comparison.md": (_L1,),
+    "discovery/dependency-graph.mmd": (_L1, _L2),
+    "qa/qa-context.json": (_QA_SIG, _L1, _L2, "inputs.defect_export"),
+    # /assess
+    "security/threats/BC-*.json": (_DM, "security/security-signals.json", "codebase"),
+    "security/vulnerabilities/catalog.json": ("security/signals/ss1-static.json",
+                                              "security/security-dependencies.json", _THREATS, "codebase"),
+    "security/controls/control-map.json": (_THREATS, "codebase"),
+    "security/risk-scores.json": (_DM, _THREATS, _CATALOG, _CONTROLS),
+    "security/cross-capability-risks.json": (_SEC_RISK, _CATALOG),
+    "security/gaps.json": (_CONTROLS, _CATALOG),
+    "qa/qa-risk-scores.json": (_QA_CTX,),
+    "qa/qa-gaps.json": (_QA_CTX, _TESTABILITY),
+    "risk/unified-risk-map.json": (_SEC_RISK, _QA_RISK),
+    # /report
+    "reports/stakeholder-report.md": (_DM, _L1, _UNIFIED, "discovery/blueprint-comparison.md"),
+    "reports/architect-report.md": (_DM, _L2, _COV, "discovery/blueprint-comparison.md"),
+    "reports/dev-report.md": (_DM, _L2, _CATALOG),
+    "reports/sdet-report.md": (_QA_CTX, _QA_RISK),
+    "reports/security-report.md": (_SEC_RISK, _CATALOG, _XCAP),
+    "reports/domain-model-secured.md": (_DM, _SEC_RISK),
+    "reports/security-risk-map.json": (_SEC_RISK, _UNIFIED),
+    "reports/threat-catalog.json": (_THREATS, _CATALOG, _CONTROLS),
+    # /generate
+    _CTX + "context.md": (_DM, _L2, _QA_CTX, _UNIFIED),
+    _CTX + "files.txt": ("codebase",),
+    _CTX + "qa-brief.md": (_QA_CTX,),
+    _CTX + "security-brief.md": (_CATALOG, _CONTROLS, _SEC_RISK),
+    _CTX + "risks.json": (_UNIFIED, _SEC_RISK),
+    "generate/security-prompts.md": (_CATALOG,),
+    "generate/spec-seeds/BC-*-spec-seed.md": (_DM, _L2, _QA_CTX, "reports/dev-report.md"),
+    # /scaffold
+    "scaffold/instructions.md": (_DM, _L1, "context.json"),
+    "scaffold/prompts/*.md": (_CTX + "context.md",),
+    "scaffold/hooks/*.json": ("context.json",),
+    "scaffold/run-manifest.json": ("scaffold/instructions.md", "scaffold/prompts/*.md", "scaffold/hooks/*.json"),
+    # /finish
+    "acceptance-check.md": (_DM, _L1, _COV, "discovery/coverage-summary.json", "discovery/blueprint-comparison.md",
+                            _THREATS, _CATALOG, _SEC_RISK, _XCAP, _QA_RISK, _UNIFIED,
+                            "reports/stakeholder-report.md", "reports/architect-report.md",
+                            "reports/dev-report.md", "reports/sdet-report.md"),
+    "README.md": ("acceptance-check.md",),
+    "manifest.json": ("acceptance-check.md",),
+    "generate/handoff/{team}/README.md": (_L1, _DM, "reports/dev-report.md", "reports/sdet-report.md"),
+    "generate/handoff/{team}/capabilities/BC-*/context.md": (_CTX + "context.md",),
+    "generate/handoff/{team}/capabilities/BC-*/files.txt": (_CTX + "files.txt",),
+    "generate/handoff/{team}/capabilities/BC-*/qa-brief.md": (_CTX + "qa-brief.md",),
+    "generate/handoff/{team}/capabilities/BC-*/security-brief.md": (_CTX + "security-brief.md",),
+    "generate/handoff/{team}/capabilities/BC-*/risks.json": (_CTX + "risks.json",),
+    "generate/handoff/{team}/risk-overview.json": (_UNIFIED,),
+    "generate/handoff/{team}/spec-seeds/BC-*-spec-seed.md": ("generate/spec-seeds/BC-*-spec-seed.md",),
+    "generate/handoff/{team}/reports/dev-slice.md": ("reports/dev-report.md",),
+    "generate/handoff/{team}/reports/sdet-slice.md": ("reports/sdet-report.md",),
+    "generate/handoff/{team}/reports/security-slice.md": ("reports/security-report.md",),
+    "generate/handoff/{team}/open-questions.md": (_DM, _SEC_GAPS),
+    "generate/handoff/shared/compliance-gaps.md": (_SEC_GAPS,),
+    "generate/handoff/shared/infrastructure.md": ("security/signals/ss3-config.json",),
+    "generate/handoff/handoff-conflicts.md": (_DM, _L1),
+}
+
+ARTIFACTS = tuple(replace(a, inputs=INPUTS.get(a.pattern, ())) for a in ARTIFACTS)
+
 # Directories /init must create so later phases can write without path errors.
 INIT_DIRS = (
     "discovery", "discovery/signals",
@@ -331,3 +476,365 @@ def lookup(path: str, evidence_dir: str = DEFAULT_EVIDENCE_DIR) -> list[Artifact
 
 def by_area(area: str) -> list[Artifact]:
     return [a for a in ARTIFACTS if a.area == area]
+
+
+# --- frontmatter -------------------------------------------------------------
+#
+# BrownKit writes a small YAML frontmatter block on some markdown artifacts.
+# The scripts are stdlib only, so the block uses a restricted YAML subset that
+# a tiny parser can read exactly:
+#
+#   key: scalar          plain or "double-quoted" (JSON escapes), one line
+#   key: [a, b]          flow list of scalars
+#   key:                 block list of scalars
+#     - a
+#
+# No maps, no multi-line strings, no anchors, aliases, tags or comments.
+# Anything else is rejected rather than guessed at. Scalars `true`/`false`
+# are booleans and digit-only scalars are integers; every other scalar is a
+# string. Keys are emitted in FRONTMATTER_KEYS order, unknown keys after
+# them in sorted order, so a block is byte-for-byte reproducible.
+
+FRONTMATTER_KEYS = ("id", "title", "phase", "produced_by", "brownkit_version", "created",
+                    "source_commit", "source_dirty", "inputs", "status", "links", "capabilities")
+
+_BOM = "\ufeff"
+_DELIM = re.compile(r"---[ \t]*\r?\n")
+_KEY_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*):(?:[ \t]+(.*?))?[ \t]*$")
+_ITEM_LINE = re.compile(r"^[ \t]+-[ \t]+(.*?)[ \t]*$")
+_INT = re.compile(r"^-?[0-9]+$")
+# A plain scalar: no leading indicator character, no ": " or " #", no
+# surrounding space, and not something YAML would read as another type.
+_PLAIN = re.compile(r"^[A-Za-z0-9_./][^\n]*$")
+_RESERVED_PLAIN = {"true", "false", "yes", "no", "on", "off", "null", "~", ""}
+
+# What makes a leading block BrownKit's own (and so safe to replace or strip):
+# a `brownkit_version:` line and a `produced_by:` naming a BrownKit command or
+# script. Matched per line, so it also recognizes a damaged BrownKit block.
+_BK_VERSION_LINE = re.compile(r"^brownkit_version:[ \t]*\S", re.MULTILINE)
+_BK_PRODUCER_LINE = re.compile(
+    r"""^produced_by:[ \t]*["']?(?:speckit\.brownkit\.[a-z-]+|evidence-index)["']?[ \t]*\r?$""",
+    re.MULTILINE)
+
+
+class FrontmatterError(ValueError):
+    pass
+
+
+def split_frontmatter(text: str):
+    """(bom, block, body) for a text that may start with a frontmatter block.
+
+    `block` is the text between the `---` lines, or None when the text does
+    not start with one (after an optional UTF-8 BOM). An opening `---` with no
+    closing line is not a block. Line endings may be LF or CRLF.
+    """
+    bom = _BOM if text.startswith(_BOM) else ""
+    rest = text[len(bom):]
+    m = _DELIM.match(rest)
+    if not m:
+        return bom, None, rest
+    pos = m.end()
+    while pos <= len(rest):
+        nl = rest.find("\n", pos)
+        line_end = len(rest) if nl < 0 else nl + 1
+        line = rest[pos:line_end]
+        if line.rstrip("\r\n").rstrip(" \t") == "---":
+            return bom, rest[m.end():pos], rest[line_end:]
+        if nl < 0:
+            break
+        pos = line_end
+    return bom, None, rest
+
+
+def is_brownkit_block(block) -> bool:
+    return (block is not None and bool(_BK_VERSION_LINE.search(block))
+            and bool(_BK_PRODUCER_LINE.search(block)))
+
+
+def _parse_scalar(raw: str):
+    if raw.startswith('"'):
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            raise FrontmatterError(f"bad quoted scalar: {raw}")
+        if not isinstance(value, str):
+            raise FrontmatterError(f"bad quoted scalar: {raw}")
+        return value
+    if raw.startswith(("'", "&", "*", "!", "|", ">", "{", "[", "%", "@", "`", "#")):
+        raise FrontmatterError(f"unsupported scalar: {raw}")
+    if ": " in raw or " #" in raw or raw.endswith(":"):
+        raise FrontmatterError(f"unsupported scalar: {raw}")
+    if raw == "true":
+        return True
+    if raw == "false":
+        return False
+    if _INT.match(raw):
+        return int(raw)
+    if raw.lower() in _RESERVED_PLAIN:
+        raise FrontmatterError(f"ambiguous scalar: {raw!r}")
+    return raw
+
+
+def _parse_flow_list(raw: str) -> list:
+    inner = raw[1:-1].strip()
+    if not inner:
+        return []
+    items, buf, quoted, i = [], "", False, 0
+    while i < len(inner):
+        ch = inner[i]
+        if quoted:
+            buf += ch
+            if ch == "\\" and i + 1 < len(inner):
+                buf += inner[i + 1]
+                i += 1
+            elif ch == '"':
+                quoted = False
+        elif ch == '"':
+            quoted, buf = True, buf + ch
+        elif ch == ",":
+            items.append(buf.strip())
+            buf = ""
+        elif ch in "[]{}":
+            raise FrontmatterError(f"nested collection in flow list: {raw}")
+        else:
+            buf += ch
+        i += 1
+    if quoted:
+        raise FrontmatterError(f"unterminated quote in flow list: {raw}")
+    items.append(buf.strip())
+    if any(item == "" for item in items):
+        raise FrontmatterError(f"empty item in flow list: {raw}")
+    return [_parse_scalar(item) for item in items]
+
+
+def parse_block(block: str) -> dict:
+    """Parse the text between the `---` lines. Raises FrontmatterError."""
+    meta, key = {}, None
+    for n, line in enumerate(block.replace("\r\n", "\n").split("\n"), 1):
+        if not line.strip():
+            continue
+        item = _ITEM_LINE.match(line)
+        if item:
+            if key is None or not isinstance(meta.get(key), list) or meta.get(key + "\0flow"):
+                raise FrontmatterError(f"line {n}: list item without a block-list key")
+            meta[key].append(_parse_scalar(item.group(1)))
+            continue
+        m = _KEY_LINE.match(line)
+        if not m:
+            raise FrontmatterError(f"line {n}: not `key: value` or `- item`: {line.strip()}")
+        key, raw = m.group(1), m.group(2)
+        if key in meta:
+            raise FrontmatterError(f"line {n}: duplicate key {key}")
+        if raw is None or raw == "":
+            meta[key] = []           # block list follows (an empty one is allowed)
+        elif raw.startswith("[") and raw.endswith("]"):
+            meta[key] = _parse_flow_list(raw)
+            meta[key + "\0flow"] = True
+        else:
+            meta[key] = _parse_scalar(raw)
+    return {k: v for k, v in meta.items() if not k.endswith("\0flow")}
+
+
+def parse_frontmatter(text: str):
+    """(meta, body, error).
+
+    meta is None when there is no leading block, or when the block is not in
+    the supported subset (then `error` says why). `body` is everything after
+    the block (the whole text, minus a BOM, when there is none).
+    """
+    _, block, body = split_frontmatter(text)
+    if block is None:
+        return None, body, None
+    try:
+        return parse_block(block), body, None
+    except FrontmatterError as exc:
+        return None, body, str(exc)
+
+
+def _emit_scalar(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if not isinstance(value, str):
+        raise FrontmatterError(f"unsupported value type: {type(value).__name__}")
+    if "\n" in value or "\r" in value:
+        raise FrontmatterError("multi-line strings are not supported")
+    plain_ok = (_PLAIN.match(value) and ": " not in value and " #" not in value
+                and not value.endswith((" ", ":")) and "," not in value
+                and value.lower() not in _RESERVED_PLAIN and not _INT.match(value))
+    return value if plain_ok else json.dumps(value, ensure_ascii=False)
+
+
+def emit_frontmatter(meta: dict) -> str:
+    """The full block, `---` lines included, LF endings. Lists are emitted as
+    block lists (one item per line, easy to diff); empty lists as `[]`."""
+    order = [k for k in FRONTMATTER_KEYS if k in meta]
+    order += sorted(k for k in meta if k not in FRONTMATTER_KEYS)
+    lines = ["---"]
+    for key in order:
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", key):
+            raise FrontmatterError(f"bad key: {key!r}")
+        value = meta[key]
+        if value is None:
+            raise FrontmatterError(f"{key}: null is not supported; omit the key")
+        if isinstance(value, (list, tuple)):
+            if not value:
+                lines.append(f"{key}: []")
+                continue
+            lines.append(f"{key}:")
+            for item in value:
+                if isinstance(item, (list, tuple, dict)):
+                    raise FrontmatterError(f"{key}: nested collections are not supported")
+                lines.append(f"  - {_emit_scalar(item)}")
+        elif isinstance(value, dict):
+            raise FrontmatterError(f"{key}: maps are not supported")
+        else:
+            lines.append(f"{key}: {_emit_scalar(value)}")
+    lines.append("---")
+    return "\n".join(lines) + "\n"
+
+
+def strip_brownkit_block(text: str) -> str:
+    """Remove a leading BrownKit frontmatter block, keeping a BOM and the body
+    byte-for-byte. Any other leading block is content and stays."""
+    bom, block, body = split_frontmatter(text)
+    return bom + body if is_brownkit_block(block) else text
+
+
+def _write_atomic(path: str, data: bytes) -> None:
+    """Replace `path` with `data` via a temp file in the same folder, keeping
+    the file's permission bits (mkstemp creates the temp file as 0600)."""
+    folder = os.path.dirname(os.path.abspath(path))
+    mode = stat.S_IMODE(os.stat(path).st_mode)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".brownkit-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def stamp(path: str, meta: dict) -> str:
+    """Put a BrownKit frontmatter block at the top of a markdown file.
+
+    Replaces an existing BrownKit block; never touches the body. Returns:
+    - "stamped": the file changed;
+    - "unchanged": the block was already identical (the file is not
+      rewritten, so its mtime stays);
+    - "foreign-frontmatter": the file starts with someone else's block. It is
+      left alone: replacing the block would destroy it, and stacking ours
+      above it would break the tools that read it;
+    - "not-utf8": the file isn't UTF-8 text. It is left alone rather than
+      failing the whole run.
+    A file's permission bits are kept.
+    """
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return "not-utf8"
+    bom, block, body = split_frontmatter(text)
+    if block is not None and not is_brownkit_block(block):
+        return "foreign-frontmatter"
+    new = (bom + emit_frontmatter(meta) + body).encode("utf-8")
+    if new == raw:
+        return "unchanged"
+    _write_atomic(path, new)
+    return "stamped"
+
+
+# --- hashing -----------------------------------------------------------------
+#
+# Every provenance hash uses content_hash(). It hashes what a file says, not
+# how it is stored:
+# 1. text files lose a leading UTF-8 BOM and get CRLF -> LF, so an editor
+#    adding a BOM, or a Windows checkout, doesn't make the file (and all
+#    that derives from it) look changed.
+#    A file is text when it decodes as UTF-8 and has no NUL byte; anything
+#    else is hashed as raw bytes, untouched.
+# 2. with strip_frontmatter, a leading BrownKit block is then removed, so
+#    stamping or restamping a file (say with a newer source commit) never
+#    changes its hash, and nothing downstream looks changed because of it.
+#    A foreign block is content and stays in the hash. (The block detector
+#    accepts LF and CRLF, so the order of 1 and 2 doesn't change the result.)
+# 3. sha256. Records that cite an input use the first 12 hex characters.
+
+SHORT_HASH = 12
+
+
+def hash_bytes(data: bytes, strip_frontmatter: bool = False) -> str:
+    text = None
+    if b"\0" not in data:
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+    if text is not None:
+        if text.startswith(_BOM):
+            text = text[len(_BOM):]
+        text = text.replace("\r\n", "\n")
+        if strip_frontmatter:
+            text = strip_brownkit_block(text)
+        data = text.encode("utf-8")
+    return hashlib.sha256(data).hexdigest()
+
+
+def content_hash(path: str, strip_frontmatter: bool = False) -> str:
+    with open(path, "rb") as fh:
+        return hash_bytes(fh.read(), strip_frontmatter)
+
+
+def short_hash(full: str) -> str:
+    return full[:SHORT_HASH]
+
+
+def strips_frontmatter(path: str, evidence_dir: str = DEFAULT_EVIDENCE_DIR) -> bool:
+    """Whether `path` is hashed without its BrownKit block: stamp-eligible
+    registry entries, and handoff bundle files (copies may carry their
+    parent's block). Everything else, decision records included, is hashed
+    whole."""
+    hits = lookup(path, evidence_dir)
+    if hits and hits[0].stamp:
+        return True
+    for norm in _candidates(path, evidence_dir):
+        if norm.startswith("generate/handoff/"):
+            return True
+    return False
+
+
+# --- clock -------------------------------------------------------------------
+#
+# The only wall-clock reads go through now(), so tests and reproducible runs
+# can pin time: an explicit value (a script's hidden --now flag) wins, then
+# the BROWNKIT_NOW environment variable, then the system clock. Always UTC,
+# whole seconds, formatted as 2026-12-15T10:02:11Z.
+
+def _format_utc(moment: _dt.datetime) -> str:
+    return moment.astimezone(_dt.timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_timestamp(value: str) -> str:
+    """Normalize an ISO-8601 timestamp to UTC `...Z`. A value without an
+    offset is taken as UTC. Raises ValueError for anything else."""
+    raw = value.strip()
+    if raw.endswith(("Z", "z")):
+        raw = raw[:-1] + "+00:00"
+    moment = _dt.datetime.fromisoformat(raw)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=_dt.timezone.utc)
+    return _format_utc(moment)
+
+
+def now(explicit=None, environ=None) -> str:
+    if explicit:
+        return parse_timestamp(explicit)
+    env = os.environ if environ is None else environ
+    if env.get("BROWNKIT_NOW"):
+        return parse_timestamp(env["BROWNKIT_NOW"])
+    return _format_utc(_dt.datetime.now(_dt.timezone.utc))
