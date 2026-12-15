@@ -71,7 +71,7 @@ record `pass | fail | n/a` with a reason.
 | 10 | File-to-capability coverage ≥ target. Prefers `discovery/coverage-summary.json`, falling back to a labeled `File-to-capability coverage: N%` line; an honestly reported sub-target figure with documented orphans is `needs-review`, not a flat fail. | `discovery/coverage-summary.json` (fallback: `discovery/coverage.md`) |
 | 11 | Industry blueprint comparison complete. | `discovery/blueprint-comparison.md` (unless `--no-blueprint` was used at `/discover`) |
 | 12 | Domain model generated with full code traceability. | `discovery/domain-model.md` — every BC has code paths and source links |
-| 13 | All five reports generated; SDET report includes **Not-Collected Summary**. | `reports/*.md`; inspect SDET report for the mandatory section |
+| 13 | All five reports generated; SDET report includes **Not-Collected Summary**. | `reports/stakeholder-report.md`, `architect-report.md`, `dev-report.md`, `sdet-report.md`, and `security-report.md` when `/assess` ran (not `reports/README.md`, which is an index); inspect SDET report for the mandatory section |
 | 14 | All evidence preserved with full cross-referencing. | source-link audit (see Part B) |
 
 For each failing item, list:

@@ -17,13 +17,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - a BrownKit frontmatter block for BrownKit's own markdown (a restricted
     YAML subset with a stdlib parser and emitter), defined in
     `docs/schemas/frontmatter.md` and `frontmatter.schema.json`;
-  - a content hash that ignores BrownKit's block and CRLF/LF differences;
+  - a content hash that ignores BrownKit's block, a BOM and CRLF/LF
+    differences;
   - an injectable clock (`--now`, then `BROWNKIT_NOW`);
   - a per-artifact `inputs` table that records what each artifact is
     derived from.
 
   Tests show that a block on the stamped markdown leaves the gate verdict
   and all 14 acceptance criteria unchanged.
+- `evidence-index` helper script (bash and PowerShell shims), not yet called
+  by any command. It rebuilds the navigation layer of the evidence folder:
+  - `index.json`, with a content hash, provenance and inputs per file;
+  - `INDEX.md`, one `README.md` per area, and `capabilities.md` (one row
+    per L1 capability, linked across areas, with per-capability gaps);
+  - frontmatter on the command's own markdown;
+  - `.gitattributes`, when absent.
+
+  Provenance is per file, so a later phase never re-dates earlier
+  evidence. A re-run with nothing changed rewrites nothing.
+- `docs/schemas/index.schema.json`; `manifest.schema.json` gains an optional
+  `navigation` object.
+
+### Changed
+- `/finish` acceptance criterion 13 names the five report files instead of
+  `reports/*.md`, so the `reports/README.md` index is never counted as a
+  report.
 
 ### Fixed
 - Artifact registry (`evidence_lib.py`) path lookup now accepts `\`

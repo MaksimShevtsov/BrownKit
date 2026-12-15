@@ -417,8 +417,10 @@ class InputsTable(unittest.TestCase):
             visit(node, [])
 
     def test_everything_after_init_has_inputs(self):
+        # Navigation files are views of the whole index, not derived from
+        # a fixed set of inputs.
         for a in el.ARTIFACTS:
-            if a.phase == "init":
+            if a.phase in ("init", el.NAV_PHASE):
                 self.assertEqual(a.inputs, (), a.pattern)
             else:
                 self.assertTrue(a.inputs, f"{a.pattern} ({a.phase}) has no inputs")
@@ -428,7 +430,7 @@ class InputsTable(unittest.TestCase):
         writes the artifact (by file name, or by folder for per-capability
         files), or the prompt states the dependency in the quoted words."""
         for a in el.ARTIFACTS:
-            if a.phase == "init":
+            if a.phase in ("init", el.NAV_PHASE):
                 continue
             prompt = (ROOT / "commands" / f"{a.phase}.md").read_text(encoding="utf-8")
             for i in a.inputs:

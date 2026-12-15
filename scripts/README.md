@@ -9,8 +9,20 @@ parsers — not from a model guessing.
   `exec python3 <...>.py "$@"`. Commands reference one or the other per
   spec-kit's `scripts: { sh, ps }` convention.
 
-All scripts emit **JSON on stdout** and write **nothing** to disk, so they
-compose cleanly into shell pipelines and into command prompts.
+All scripts emit **JSON on stdout**. All of them except `evidence-index`
+write **nothing** to disk, so they compose cleanly into shell pipelines and
+into command prompts.
+
+`evidence-index` is the one writer, and it writes only under
+`--evidence-dir`: `index.json`, `INDEX.md`, the seven area `README.md`
+files, `capabilities.md`, `.gitattributes` (only when absent), and a
+BrownKit frontmatter block at the top of the markdown files the command
+owns (see [`docs/schemas/frontmatter.md`](../docs/schemas/frontmatter.md)).
+It never changes a file's body. Its only body edit is in
+`generate/handoff/`, where it removes a BrownKit block that was copied
+along with a parent file. A re-run with nothing changed rewrites nothing.
+On a merge conflict in any file it generates, take either side and re-run
+it.
 
 ## Script index
 
@@ -24,6 +36,7 @@ compose cleanly into shell pipelines and into command prompts.
 | `validate-evidence` | `/finish` | Mechanical portion of the 14-point acceptance check. |
 | `gate-verdict` | `/gate` (hook) | Deterministic `PASS / WARN / BLOCK / NOT-ASSESSED` verdict for one capability from the `/assess` evidence tree; emits the canonical `BROWNKIT-GATE v1` verdict line the hook quotes verbatim. |
 | `evidence-tree` | people; not yet called by a command | Read-only map of the evidence folder by area: each registered artifact as `collected` or `not-collected (run /<phase>)`, plus any `unregistered` file. `--outline` shows a file's headings (markdown) or top-level keys (JSON); `--status` gives per-area counts. Descriptions come from the artifact registry in `python/evidence_lib.py`, never from document headings. |
+| `evidence-index` | people; not yet called by a command | Rebuilds the navigation layer after a writing command: `index.json` (per-file hash, provenance, inputs), `INDEX.md`, area `README.md`s, `capabilities.md`, and frontmatter on the command's own markdown. `--command <phase>` vouches only for that phase's files; `--command adopt` stamps every eligible file without vouching for a commit. |
 | `check-prompt-refs` | repo maintenance | Verify every `context.json → path` reference in `commands/*.md` resolves against `context.schema.json`. Python only — no shims. |
 
 ## Invocation examples
@@ -39,6 +52,7 @@ scripts/bash/validate-evidence.sh --evidence-dir evidence --strict
 scripts/bash/gate-verdict.sh --capability BC-007 --l2 BC-007-03,BC-007-05
 scripts/bash/evidence-tree.sh --format text
 scripts/bash/evidence-tree.sh --outline discovery/l1-capabilities.md --format text
+scripts/bash/evidence-index.sh --command report --format text
 python scripts/python/check_prompt_refs.py
 ```
 
@@ -75,6 +89,12 @@ Every script handles its own "not-collected" path:
   render as PASS. Missing secondary inputs (control map, qa-gaps) surface
   as `unknown` counts in the verdict line plus a `degraded[]` entry —
   absence is a signal.
+- `evidence-index` exits 0 and writes nothing when the evidence folder is
+  missing or empty. A file it can't stamp (someone else's frontmatter, or
+  not UTF-8) is listed under `skipped` and left as is. An unreadable
+  `index.json` is rebuilt, with a warning. When `git status` fails on the
+  analyzed code, `source_dirty` is not recorded and a warning says so. The
+  code is never assumed clean.
 - `evidence-tree` exits 0 with `{"initialized": false}` (text: `not
   initialized (run /speckit.brownkit.init)`) when the evidence folder is
   missing or has no files, so a hook that runs before `/init` doesn't fail.
@@ -91,6 +111,8 @@ on an incompatible change. Then one of:
   `unregistered`, or `folded` under `--depth`) and `description`. Registered
   rows add `phase`, and when set `read_first` and `when`; `not-collected`
   rows add `hint`; `folded` rows carry `counts` instead of a description;
+  navigation files (`phase: index`) are listed but not counted in an area's
+  `counts` or `status`;
 - `--status`: like tree, without `purpose` and `files`;
 - `--outline`: `{"v", "initialized": true, "outline": [{"path", "kind",
   ...}]}`. `kind` is `markdown` (`headings`: `level`, `text`), `json` (`keys`:

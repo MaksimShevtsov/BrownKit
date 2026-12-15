@@ -218,7 +218,7 @@ class RegistryIsWellFormed(unittest.TestCase):
     def test_areas_and_phases_are_known(self):
         for a in el.ARTIFACTS:
             self.assertIn(a.area, set(el.AREAS) | {"root"}, a.pattern)
-            self.assertIn(a.phase, el.PHASES, a.pattern)
+            self.assertIn(a.phase, el.PHASES + (el.NAV_PHASE,), a.pattern)
             if a.area != "root":
                 self.assertTrue(a.pattern.startswith(a.area + "/"), a.pattern)
 
@@ -238,9 +238,24 @@ class RegistryIsWellFormed(unittest.TestCase):
                 self.assertTrue(a.pattern.endswith(".md"), a.pattern)
 
     def test_downstream_markdown_is_never_stamped(self):
+        # Area indexes (generate/README.md, scaffold/README.md) are BrownKit's
+        # own navigation files, not downstream content.
         for a in el.ARTIFACTS:
+            if a.phase == el.NAV_PHASE:
+                continue
             if a.pattern.startswith(("generate/", "scaffold/")) or a.pattern == "README.md":
                 self.assertFalse(a.stamp, a.pattern)
+
+    def test_navigation_files(self):
+        nav = {a.pattern: a for a in el.ARTIFACTS if a.phase == el.NAV_PHASE}
+        self.assertEqual(set(nav), {"INDEX.md", "capabilities.md", "index.json", ".gitattributes",
+                                    *(f"{area}/README.md" for area in el.AREAS)})
+        self.assertEqual(el.NAV_PATTERNS, frozenset(nav))
+        for a in nav.values():
+            self.assertTrue(a.optional, a.pattern)  # an unindexed folder is still complete
+            self.assertEqual(a.stamp, a.pattern.endswith(".md"), a.pattern)
+        # no README below an area root, and never at the evidence root
+        self.assertFalse([p for p in nav if p.count("/") > 1])
 
     def test_titles_are_safe(self):
         for a in el.ARTIFACTS:

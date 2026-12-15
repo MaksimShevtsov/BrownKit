@@ -99,7 +99,7 @@ def _area_of(path: str) -> str:
 
 
 def _hint(a: el.Artifact) -> str:
-    hint = f"run /{a.phase}"
+    hint = "run evidence-index" if a.phase == el.NAV_PHASE else f"run /{a.phase}"
     if a.when and a.when != a.phase:  # `when="assess"` on an /assess output adds nothing
         hint += f"; when {a.when}"
     return hint
@@ -169,7 +169,11 @@ def build_tree(evidence_dir: str) -> dict:
     areas = []
     for area in AREA_ORDER:
         entries = sorted(rows[area], key=lambda r: r["path"])
-        counts = {s: sum(1 for r in entries if r["state"] == s)
+        # Navigation files (INDEX.md, area README.md, ...) are listed but not
+        # counted: an area whose only file is its generated index has no
+        # evidence in it.
+        evidence_rows = [r for r in entries if r.get("phase") != el.NAV_PHASE]
+        counts = {s: sum(1 for r in evidence_rows if r["state"] == s)
                   for s in ("collected", "not-collected", "unregistered")}
         purpose = ROOT_PURPOSE if area == ROOT_AREA else el.AREAS[area]["purpose"]
         areas.append({

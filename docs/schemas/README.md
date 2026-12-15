@@ -1,6 +1,6 @@
 # BrownKit JSON Schemas
 
-Draft-2020-12 schemas for the five load-bearing JSON artifacts. These are
+Draft-2020-12 schemas for the load-bearing JSON artifacts. These are
 the stable contracts between phases — commands and downstream tools read
 and write against them.
 
@@ -11,6 +11,7 @@ and write against them.
 | [`qa-context.schema.json`](qa-context.schema.json) | `/discover` (D6a) | `/assess`, `/report`, `/generate` |
 | [`unified-risk-map.schema.json`](unified-risk-map.schema.json) | `/assess` (Phase 4–6) | `/report`, `/generate`, `/finish`, dashboards |
 | [`manifest.schema.json`](manifest.schema.json) | `/finish` | external consumers (CI, dashboards) |
+| [`index.schema.json`](index.schema.json) | `evidence-index` | `evidence-tree`, people, CI |
 
 [`frontmatter.md`](frontmatter.md) and
 [`frontmatter.schema.json`](frontmatter.schema.json) define the provenance
