@@ -23,6 +23,7 @@ compose cleanly into shell pipelines and into command prompts.
 | `git-churn` | `/discover` (D6a) / `/assess` | Per-file commits over a window, normalized to repo median, tiered `high/medium/low`. |
 | `validate-evidence` | `/finish` | Mechanical portion of the 14-point acceptance check. |
 | `gate-verdict` | `/gate` (hook) | Deterministic `PASS / WARN / BLOCK / NOT-ASSESSED` verdict for one capability from the `/assess` evidence tree; emits the canonical `BROWNKIT-GATE v1` verdict line the hook quotes verbatim. |
+| `evidence-tree` | people; not yet called by a command | Read-only map of the evidence folder by area: each registered artifact as `collected` or `not-collected (run /<phase>)`, plus any `unregistered` file. `--outline` shows a file's headings (markdown) or top-level keys (JSON); `--status` gives per-area counts. Descriptions come from the artifact registry in `python/evidence_lib.py`, never from document headings. |
 | `check-prompt-refs` | repo maintenance | Verify every `context.json → path` reference in `commands/*.md` resolves against `context.schema.json`. Python only — no shims. |
 
 ## Invocation examples
@@ -36,6 +37,8 @@ scripts/bash/find-secrets.sh --root ./
 scripts/bash/git-churn.sh --root ./ --months 6
 scripts/bash/validate-evidence.sh --evidence-dir evidence --strict
 scripts/bash/gate-verdict.sh --capability BC-007 --l2 BC-007-03,BC-007-05
+scripts/bash/evidence-tree.sh --format text
+scripts/bash/evidence-tree.sh --outline discovery/l1-capabilities.md --format text
 python scripts/python/check_prompt_refs.py
 ```
 
@@ -72,5 +75,27 @@ Every script handles its own "not-collected" path:
   render as PASS. Missing secondary inputs (control map, qa-gaps) surface
   as `unknown` counts in the verdict line plus a `degraded[]` entry —
   absence is a signal.
+- `evidence-tree` exits 0 with `{"initialized": false}` (text: `not
+  initialized (run /speckit.brownkit.init)`) when the evidence folder is
+  missing or has no files, so a hook that runs before `/init` doesn't fail.
+
+### `evidence-tree` JSON output
+
+Every payload starts with `"v": 1`, the output-shape version, bumped only
+on an incompatible change. Then one of:
+
+- not initialized: `{"v", "initialized": false, "evidence_dir", "hint"}`;
+- tree: `{"v", "initialized": true, "areas": [{"area", "purpose", "status",
+  "counts": {"collected", "not-collected", "unregistered"}, "files": [...]}]}`.
+  Each file row has `path`, `state` (`collected`, `not-collected`,
+  `unregistered`, or `folded` under `--depth`) and `description`. Registered
+  rows add `phase`, and when set `read_first` and `when`; `not-collected`
+  rows add `hint`; `folded` rows carry `counts` instead of a description;
+- `--status`: like tree, without `purpose` and `files`;
+- `--outline`: `{"v", "initialized": true, "outline": [{"path", "kind",
+  ...}]}`. `kind` is `markdown` (`headings`: `level`, `text`), `json` (`keys`:
+  `key`, `type`, plus `length` or `keys`; or `top` for a non-object document;
+  or `error`) or `other`;
+- error (exit 2): `{"v", "initialized": true, "error"}`.
 
 Scripts never fabricate defaults to "stay numeric". Absence is a signal.

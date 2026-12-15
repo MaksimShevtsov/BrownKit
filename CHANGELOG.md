@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `evidence-tree` helper script (bash and PowerShell shims): a read-only map
+  of the evidence folder by area. Each registered artifact shows as
+  `collected` or `not-collected (run /<phase>)`, and files the registry
+  doesn't know show as `unregistered`. `--outline` lists a file's headings
+  or top-level JSON keys; `--status` gives per-area counts. A missing or
+  empty evidence folder exits 0 with `not initialized`.
+
 ### Fixed
 - Artifact registry (`evidence_lib.py`) path lookup now accepts `\`
   separators, `./` and repeated `/`, and an `evidence/` (or configured
