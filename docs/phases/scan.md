@@ -46,10 +46,15 @@ single-source depth.
 
 ## Output roll-ups
 
-- `evidence/discovery/candidates.md`
-- `evidence/security/security-signals.json`, `security-dependencies.json`
-- `evidence/qa/qa-signals.json`, `test-inventory.json`, `coverage/*`,
-  `testability/*`, `environments/*`
+- `evidence/discovery/candidates.md`, `discovery/signals/s1-packages.json`,
+  `s2-schema.json` (unless skipped), `s3-entrypoints.json`,
+  `s4-frontend.json` (unless skipped)
+- `evidence/security/security-signals.json`, `security-dependencies.json`,
+  `security/signals/ss1-static.json`, `ss3-config.json`,
+  `ss4-data-sensitivity.json`
+- `evidence/qa/qa-signals.json`, `test-inventory.json`,
+  `coverage/coverage-map.json`, `testability/testability-findings.json`,
+  `environments/environment-map.json`, `ci-map.json`, `flaky-tests.json`
 
 ## Gates
 

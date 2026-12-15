@@ -74,14 +74,37 @@ After a full run:
 
 ```
 evidence/
-├── context.json, workflow.json
-├── discovery/   candidates, l1/l2, domain-model, blueprint, coverage
-├── security/    signals, threats/, vulnerabilities/, controls/, risk-scores
-├── qa/          test-inventory, coverage-map, testability, environments, qa-context
-├── risk/        unified-risk-map
-├── reports/     stakeholder, architect, dev, sdet, (security)
-├── generate/    capability-contexts/, spec-seeds/, handoff/<team>/
-└── scaffold/    run-manifest, instructions, prompts/, hooks/
+├── context.json, workflow.json, .gitignore           /init
+├── acceptance-check.md, README.md, manifest.json     /finish
+├── discovery/
+│   ├── candidates.md, signals/s1-packages.json, s2-schema.json,
+│   │   s3-entrypoints.json, s4-frontend.json                            /scan
+│   └── analysis.md, coverage.md, coverage-summary.json, l1-capabilities.md,
+│       l2-capabilities.md, domain-model.md, blueprint-comparison.md,
+│       dependency-graph.mmd (optional)                                  /discover
+├── security/
+│   ├── security-signals.json, security-dependencies.json,
+│   │   signals/ss1-static.json, ss3-config.json, ss4-data-sensitivity.json   /scan
+│   └── threats/BC-NNN.json, vulnerabilities/catalog.json, controls/control-map.json,
+│       risk-scores.json, cross-capability-risks.json, gaps.json         /assess
+├── qa/
+│   ├── qa-signals.json, test-inventory.json, coverage/coverage-map.json,
+│   │   testability/testability-findings.json,
+│   │   environments/environment-map.json, ci-map.json, flaky-tests.json   /scan
+│   ├── qa-context.json                                                  /discover
+│   └── qa-risk-scores.json, qa-gaps.json                                /assess
+├── risk/        unified-risk-map.json                                   /assess
+├── reports/     stakeholder-report.md, architect-report.md, dev-report.md, sdet-report.md;
+│                with /assess: security-report.md, domain-model-secured.md,
+│                security-risk-map.json, threat-catalog.json             /report
+├── generate/
+│   ├── capability-contexts/BC-NNN/  context.md, files.txt, qa-brief.md,
+│   │                                security-brief.md, risks.json       /generate
+│   ├── security-prompts.md, spec-seeds/BC-NNN-spec-seed.md              /generate
+│   └── handoff/<team>/ (README.md, capabilities/, reports/, spec-seeds/,
+│       risk-overview.json, open-questions.md), handoff/shared/,
+│       handoff-conflicts.md                                             /finish
+└── scaffold/    run-manifest.json, instructions.md, prompts/, hooks/    /scaffold
 ```
 
 ## Methodology

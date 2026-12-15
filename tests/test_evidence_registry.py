@@ -1,0 +1,250 @@
+"""The artifact registry is the documented evidence tree.
+
+Pins the registry against every place the tree is documented: each command's
+`# Outputs` section, the README "Evidence layout" block, the methodology
+phase-to-artifact map, and the directory tree `/init` creates.
+"""
+import fnmatch
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts" / "python"))
+
+import evidence_lib as el  # noqa: E402
+
+WRITING_COMMANDS = ("init", "scan", "discover", "report", "assess", "generate", "scaffold", "finish")
+
+# Registry entries a command writes without naming them in its `# Outputs`
+# section. Each one is documented elsewhere in the same command file.
+NOT_IN_OUTPUTS = {
+    "**/.gitkeep",                                      # init step 6: "a .gitkeep in every empty subdirectory"
+    "generate/handoff/*/capabilities/BC-*/context.md",  # finish Part C bundle tree
+    "generate/handoff/*/capabilities/BC-*/files.txt",
+    "generate/handoff/*/capabilities/BC-*/qa-brief.md",
+    "generate/handoff/*/risk-overview.json",
+    "generate/handoff/*/spec-seeds/BC-*-spec-seed.md",
+    "generate/handoff/*/reports/dev-slice.md",
+    "generate/handoff/*/reports/sdet-slice.md",
+    "generate/handoff/*/reports/security-slice.md",
+    "generate/handoff/*/open-questions.md",
+}
+
+PLACEHOLDERS = (
+    ("BC-{NNN}", "BC-001"), ("BC-NNN", "BC-001"), ("<BC-ID>", "BC-001"), ("{id}", "BC-001"),
+    ("{name}", "example"), ("<team-id>", "team-a"), ("<team>", "team-a"),
+)
+
+
+def read(rel):
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def expand(token):
+    """Expand doc placeholders and `{a,b}` alternations into concrete paths."""
+    for old, new in PLACEHOLDERS:
+        token = token.replace(old, new)
+    m = re.search(r"\{([^{}]*,[^{}]*)\}", token)
+    if not m:
+        return [token]
+    out = []
+    for alt in m.group(1).split(","):
+        out.extend(expand(token[:m.start()] + alt.strip() + token[m.end():]))
+    return out
+
+
+def sample(pattern):
+    """A concrete path matching `pattern`."""
+    return "/".join("x" if seg == "**" else seg.replace("*", "001") for seg in pattern.split("/"))
+
+
+def outputs_section(command):
+    text = read(f"commands/{command}.md")
+    return text.split("\n# Outputs", 1)[1].split("\n# ", 1)[0]
+
+
+def output_paths(command):
+    paths = []
+    for token in re.findall(r"`(evidence/[^`]+)`", outputs_section(command)):
+        for path in expand(token):
+            path = path[len("evidence/"):]
+            if path and not path.endswith("/"):
+                paths.append(path)
+    return paths
+
+
+def tail_matches(token, pattern):
+    """True when the doc token (possibly just a file name or a partial path)
+    matches the trailing segments of a registry pattern."""
+    t = token.strip("/").split("/")
+    p = pattern.split("/")
+    if len(t) > len(p) or "**" in p[-len(t):]:
+        return False
+    return all(fnmatch.fnmatchcase(ts, ps) for ts, ps in zip(t, p[-len(t):]))
+
+
+def resolves(token):
+    return any(tail_matches(path, a.pattern) for path in expand(token) for a in el.ARTIFACTS)
+
+
+def file_tokens(text):
+    return set(re.findall(r"[\w<>{}./-]*[\w>}-]\.(?:md|json|txt|mmd)\b", text))
+
+
+class RegistryIsWellFormed(unittest.TestCase):
+    def test_every_sample_path_matches_exactly_one_entry(self):
+        for a in el.ARTIFACTS:
+            hits = [b.pattern for b in el.lookup(sample(a.pattern))]
+            self.assertEqual(hits, [a.pattern], f"{a.pattern}: ambiguous or unmatched ({hits})")
+
+    def test_areas_and_phases_are_known(self):
+        for a in el.ARTIFACTS:
+            self.assertIn(a.area, set(el.AREAS) | {"root"}, a.pattern)
+            self.assertIn(a.phase, el.PHASES, a.pattern)
+            if a.area != "root":
+                self.assertTrue(a.pattern.startswith(a.area + "/"), a.pattern)
+
+    def test_seven_areas(self):
+        self.assertEqual(list(el.AREAS),
+                         ["discovery", "security", "qa", "risk", "reports", "generate", "scaffold"])
+
+    def test_read_first_ranks_unique_per_area(self):
+        for area in el.AREAS:
+            ranks = [a.read_first for a in el.by_area(area) if a.read_first is not None]
+            self.assertEqual(len(ranks), len(set(ranks)), area)
+            self.assertIn(1, ranks, f"{area} has no read-first entry")
+
+    def test_only_markdown_is_stamp_eligible(self):
+        for a in el.ARTIFACTS:
+            if a.stamp:
+                self.assertTrue(a.pattern.endswith(".md"), a.pattern)
+
+    def test_downstream_markdown_is_never_stamped(self):
+        for a in el.ARTIFACTS:
+            if a.pattern.startswith(("generate/", "scaffold/")) or a.pattern == "README.md":
+                self.assertFalse(a.stamp, a.pattern)
+
+    def test_titles_are_safe(self):
+        for a in el.ARTIFACTS:
+            if a.title is None:
+                continue
+            for banned in ("BC-", "Security Context", "QA Context"):
+                self.assertNotIn(banned, a.title, a.pattern)
+        domain = [a for a in el.ARTIFACTS if a.pattern == "discovery/domain-model.md"]
+        self.assertEqual(len(domain), 1)
+        self.assertIsNone(domain[0].title)
+
+
+class CommandOutputsMatchRegistry(unittest.TestCase):
+    def test_every_output_matches_one_entry_of_that_phase(self):
+        for cmd in WRITING_COMMANDS:
+            paths = output_paths(cmd)
+            self.assertTrue(paths, f"{cmd}: no evidence/ paths in # Outputs")
+            for path in paths:
+                hits = el.lookup(path)
+                self.assertEqual(len(hits), 1, f"{cmd}: {path} -> {[h.pattern for h in hits]}")
+                self.assertEqual(hits[0].phase, cmd, f"{cmd}: {path} registered to {hits[0].phase}")
+
+    def test_every_entry_appears_in_its_command_outputs(self):
+        for cmd in WRITING_COMMANDS:
+            paths = output_paths(cmd)
+            for a in el.ARTIFACTS:
+                if a.phase != cmd or a.pattern in NOT_IN_OUTPUTS:
+                    continue
+                self.assertTrue(any(el.match(a.pattern, p) for p in paths),
+                                f"{a.pattern} not in commands/{cmd}.md # Outputs")
+
+    def test_exceptions_are_real_entries(self):
+        patterns = {a.pattern for a in el.ARTIFACTS}
+        self.assertLessEqual(NOT_IN_OUTPUTS, patterns)
+
+
+class ReadmeLayoutMatchesRegistry(unittest.TestCase):
+    def setUp(self):
+        self.block = read("README.md").split("## Evidence layout", 1)[1].split("```")[1]
+
+    def test_every_named_file_resolves(self):
+        for token in file_tokens(self.block):
+            self.assertTrue(resolves(token), f"README layout names unregistered file {token}")
+
+    def test_every_top_level_artifact_is_listed(self):
+        names = {Path(t).name for t in file_tokens(self.block)}
+        names = {n for t in names for n in expand(t)}
+        for a in el.ARTIFACTS:
+            if a.optional or "/handoff/" in a.pattern or a.pattern == "**/.gitkeep":
+                continue
+            base = a.pattern.split("/")[-1]
+            listed = (base in self.block if base.startswith(".")
+                      else any(fnmatch.fnmatchcase(n, base) for n in names))
+            self.assertTrue(listed, f"README layout misses {a.pattern}")
+
+
+class MethodologyMapMatchesRegistry(unittest.TestCase):
+    def setUp(self):
+        text = read("docs/methodology.md")
+        self.table = text.split("## Phase-to-artifact map", 1)[1].split("\n## ", 1)[0]
+
+    def test_every_evidence_token_resolves(self):
+        for row in self.table.splitlines():
+            if not row.startswith("| `/"):
+                continue
+            for token in re.findall(r"`([^`]+)`", row.split("|")[2]):
+                if token.startswith((".agents", "/")) or token.endswith("/"):
+                    continue  # paths outside evidence/, command names, directories
+                self.assertTrue(resolves(token), f"methodology map: unregistered {token}")
+
+    def test_directory_tokens_are_registry_prefixes(self):
+        for token in re.findall(r"`([^`]+/)`", self.table):
+            if token.startswith((".agents", "evidence/")):
+                continue
+            prefix = expand(token)[0]
+            self.assertTrue(any(sample(a.pattern).startswith(prefix) or
+                                re.search(r"(^|/)" + re.escape(prefix), sample(a.pattern))
+                                for a in el.ARTIFACTS), token)
+
+
+class SpecSeedName(unittest.TestCase):
+    def test_one_name_everywhere(self):
+        for rel in ("README.md", "docs/methodology.md", "docs/phases/generate.md",
+                    "commands/generate.md", "commands/enrich.md", "commands/validate.md"):
+            text = read(rel)
+            self.assertNotRegex(text, r"spec-seeds/BC-\*\.md", rel)
+            self.assertNotRegex(text, r"spec-seeds/BC-\{?NNN\}?\.md", rel)
+        self.assertIn("BC-NNN-spec-seed.md", read("docs/methodology.md"))
+        self.assertIn("BC-NNN-spec-seed.md", read("README.md"))
+
+
+class InitCreatesTheTree(unittest.TestCase):
+    def init_tree(self):
+        block = read("commands/init.md").split("## 6. Create the evidence tree", 1)[1].split("```")[1]
+        dirs, stack = set(), []
+        for line in block.splitlines():
+            m = re.search(r"(├── |└── )(\S+)/$", line)
+            if not m:
+                continue
+            depth = m.start() // 4
+            stack[depth:] = [m.group(2)]
+            dirs.add("/".join(stack))
+        return dirs
+
+    def test_tree_equals_registry_init_dirs(self):
+        self.assertEqual(self.init_tree(), set(el.INIT_DIRS))
+
+    def test_early_phases_never_need_a_missing_directory(self):
+        """scan/discover/assess/report rely on /init's tree; later phases
+        create their own sub-directories."""
+        for a in el.ARTIFACTS:
+            if a.phase not in ("scan", "discover", "assess", "report") or a.area == "root":
+                continue
+            literal = []
+            for seg in a.pattern.split("/")[:-1]:
+                if "*" in seg:
+                    break
+                literal.append(seg)
+            self.assertIn("/".join(literal), el.INIT_DIRS, a.pattern)
+
+
+if __name__ == "__main__":
+    unittest.main()
