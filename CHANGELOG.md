@@ -35,6 +35,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
   Provenance is per file, so a later phase never re-dates earlier
   evidence. A re-run with nothing changed rewrites nothing.
+- An append-only run log. Each `evidence-index` run appends one line to
+  `evidence/log.jsonl`: what was added, modified or removed by content hash
+  since the previous index, and how many stamps were skipped and warnings
+  raised. Each list keeps up to 50 paths and the counts are exact. The line
+  is written last, so a run that fails leaves none. `log.md` shows the
+  newest 50 runs. Lines that a union merge interleaves render the same on
+  every machine. Schema: `docs/schemas/log-entry.schema.json`.
 - `docs/schemas/index.schema.json`; `manifest.schema.json` gains an optional
   `navigation` object.
 

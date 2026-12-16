@@ -15,13 +15,15 @@ into command prompts.
 
 `evidence-index` is the one writer, and it writes only under
 `--evidence-dir`: `index.json`, `INDEX.md`, the seven area `README.md`
-files, `capabilities.md`, `.gitattributes` (only when absent), and a
+files, `capabilities.md`, `.gitattributes` (only when absent), one line
+appended to `log.jsonl` per run (the file is never rewritten), `log.md`
+rendered from that log, and a
 BrownKit frontmatter block at the top of the markdown files the command
 owns (see [`docs/schemas/frontmatter.md`](../docs/schemas/frontmatter.md)).
 It never changes a file's body. Its only body edit is in
 `generate/handoff/`, where it removes a BrownKit block that was copied
-along with a parent file. A re-run with nothing changed rewrites nothing.
-On a merge conflict in any file it generates, take either side and re-run
+along with a parent file. A re-run with nothing changed rewrites nothing
+except the run log, which records that the run happened. On a merge conflict in any file it generates, take either side and re-run
 it.
 
 ## Script index

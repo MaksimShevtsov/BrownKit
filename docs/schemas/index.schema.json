@@ -43,7 +43,10 @@
           "description": "HEAD of the analyzed code (12 hex) when a command last vouched for this file; none outside git. Absent when no command has vouched for it yet.",
           "type": "string", "pattern": "^([0-9a-f]{12}|none)$"
         },
-        "source_dirty": {"type": "boolean"},
+        "source_dirty": {
+          "description": "true when the analyzed code had uncommitted changes at that point. Absent when it is unknown (git status failed) or no command has vouched for the file yet; never null.",
+          "type": "boolean"
+        },
         "inputs": {"description": "Evidence files this one was derived from, with their content hash at the time.",
                    "type": "array", "items": {"$ref": "#/$defs/ref"}},
         "links": {"description": "The inputs as paths relative to this file.", "type": "array", "items": {"type": "string"}},

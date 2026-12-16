@@ -240,6 +240,10 @@ ARTIFACTS = (
       optional=True),
     A(".gitattributes", "root", NAV_PHASE, "Line endings, log merge and generated-file hints for git",
       optional=True),
+    A("log.jsonl", "root", NAV_PHASE, "Append-only run log, one JSON line per run (the source of truth)",
+      optional=True),
+    A("log.md", "root", NAV_PHASE, "The newest run-log entries, rendered from log.jsonl",
+      title="Run log", stamp=True, optional=True),
     *(A(f"{area}/README.md", area, NAV_PHASE, f"Index of {area}/: read-first files, contents, gaps",
         title=f"{area.capitalize()} index", stamp=True, optional=True) for area in AREAS),
 )

@@ -11,7 +11,9 @@ It writes only under the evidence dir:
   from the index and the artifact registry;
 - a BrownKit frontmatter block on the markdown files the command owns
   (`adopt` stamps every eligible file);
-- `.gitattributes`, only when the evidence folder has none.
+- `.gitattributes`, only when the evidence folder has none;
+- one line appended to `log.jsonl` (never rewritten), and `log.md`
+  re-rendered from it.
 
 Provenance is per file. `--command X` vouches only for the files X wrote: the
 registry entries of phase X, narrowed to `workflow.json` ->
@@ -21,7 +23,8 @@ last index is also re-dated. Every other entry is kept byte-for-byte, so a
 later phase at a newer commit can't make earlier evidence look fresher than
 it is. `adopt` stamps without vouching for any commit.
 
-Deterministic: a re-run with nothing changed rewrites nothing. The only
+Deterministic: a re-run with nothing changed rewrites nothing except the
+run log, which records that the command ran. The only
 clock read is `--now` (hidden), then BROWNKIT_NOW, then the system clock,
 and it only ever lands in `changed_at` of content that changed.
 
@@ -69,6 +72,13 @@ capabilities.md linguist-generated=true
 log.md linguist-generated=true
 */README.md linguist-generated=true
 """
+
+# The run log. log.jsonl is the history: one line per run, appended, never
+# rewritten; `merge=union` in .gitattributes keeps both sides' lines on a
+# merge. log.md is a view of it, rebuilt every run. Each `changed` list keeps
+# at most LOG_CAP paths; `counts` are always exact.
+LOG_CAP = 50
+LOG_VERSION = 1
 
 THEMATIC_BREAK_HINT = ("starts with a `---` line that isn't BrownKit frontmatter; if it's a horizontal "
                        "rule, write it as `***` so the file can be stamped")
@@ -407,7 +417,8 @@ def render_index(tree, files, l1, version):
               f"- {_link('capabilities.md', 'capabilities.md')}: "
               + (f"{len(l1)} locked capabilities, linked across areas" if l1
                  else "not-collected (run /discover)"),
-              f"- {_link('index.json', 'index.json')}: machine index (hashes, provenance, inputs)"]
+              f"- {_link('index.json', 'index.json')}: machine index (hashes, provenance, inputs)",
+              f"- {_link('log.md', 'log.md')}: recent runs (full history in `log.jsonl`)"]
     for name, what, cmd in ROOT_FILES:
         lines.append(f"- {_link(name, name)}: {what}" if name in have
                      else f"- {name}: not-collected (run {cmd})")
@@ -419,6 +430,112 @@ def render_index(tree, files, l1, version):
               "5. On a merge conflict in a generated file, take either side and re-run `evidence-index`."]
     body = "\n".join(lines) + "\n"
     return path, _with_block(path, version, body)
+
+
+# --- run log -------------------------------------------------------------------
+
+def log_entry(command, now, version, source, prev_files, entries, baseline, problems=None):
+    """One log line: what changed against the previous index, and how many
+    stamps were skipped and warnings raised, so runs with problems show."""
+    added = sorted(set(entries) - set(prev_files))
+    removed = sorted(set(prev_files) - set(entries))
+    modified = sorted(p for p in set(entries) & set(prev_files)
+                      if entries[p].get("hash") != prev_files[p].get("hash"))
+    return {
+        "v": LOG_VERSION, "ts": now, "command": command, "brownkit_version": version,
+        "source_commit": source["commit"], "source_dirty": source["dirty"],
+        "changed": {"added": added[:LOG_CAP], "modified": modified[:LOG_CAP], "removed": removed[:LOG_CAP]},
+        "counts": {"added": len(added), "modified": len(modified), "removed": len(removed)},
+        "baseline": baseline,
+        "problems": dict(problems or {"skipped": 0, "warnings": 0}),
+    }
+
+
+def append_log(ev, entry) -> None:
+    """Append one line. Existing bytes are never touched; a last line without
+    a newline (a hand edit, or a merge) gets one first."""
+    path = _full(ev, "log.jsonl")
+    line = json.dumps(entry, sort_keys=True, separators=(",", ":"), ensure_ascii=False) + "\n"
+    prefix = ""
+    if os.path.exists(path) and os.path.getsize(path):
+        with open(path, "rb") as fh:
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":
+                prefix = "\n"
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(prefix + line)
+
+
+def read_log(ev):
+    """(entries, bad_line_count). Entries keep their raw line for ordering."""
+    out, bad = [], 0
+    try:
+        with open(_full(ev, "log.jsonl"), encoding="utf-8-sig", errors="replace") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return [], 0
+    for raw in lines:
+        if not raw.strip():
+            continue
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            bad += 1
+            continue
+        if isinstance(entry, dict) and isinstance(entry.get("ts"), str):
+            out.append((entry["ts"], raw.strip(), entry))
+        else:
+            bad += 1
+    return out, bad
+
+
+def _sample(entry):
+    names = []
+    for kind in ("added", "modified", "removed"):
+        names += [f"{'+' if kind == 'added' else '-' if kind == 'removed' else '~'}{p}"
+                  for p in entry.get("changed", {}).get(kind, [])]
+    shown = names[:3]
+    total = sum(entry.get("counts", {}).values()) if isinstance(entry.get("counts"), dict) else len(names)
+    more = total - len(shown)
+    return ", ".join(f"`{n}`" for n in shown) + (f" +{more} more" if more > 0 else "") or "—"
+
+
+def _problems(entry):
+    p = entry.get("problems") if isinstance(entry.get("problems"), dict) else {}
+    parts = [f"{p[k]} {k}" for k in ("skipped", "warnings") if isinstance(p.get(k), int) and p[k]]
+    return ", ".join(parts) or "—"
+
+
+def render_log(ev, version):
+    """log.md: the newest LOG_CAP entries, newest first. Lines are ordered by
+    timestamp, then by their exact text, so lines interleaved by a union
+    merge render the same way on every machine."""
+    path = "log.md"
+    entries, bad = read_log(ev)
+    entries.sort(key=lambda x: (x[0], x[1]))
+    newest = list(reversed(entries))[:LOG_CAP]
+    lines = ["# Run log", "", "Generated by `evidence-index` from `log.jsonl`; do not edit. "
+             "On a merge conflict, take either side and re-run `evidence-index`.", ""]
+    if len(entries) > LOG_CAP:
+        shown = f"the newest {len(newest)} of {len(entries)} runs, newest first"
+    elif len(entries) == 1:
+        shown = "the only run"
+    else:
+        shown = f"all {len(entries)} runs, newest first"
+    lines.append(f"Showing {shown}. The full history is {_link('log.jsonl', 'log.jsonl')}.")
+    if bad:
+        lines.append(f"{bad} line(s) in `log.jsonl` could not be read and are not shown.")
+    lines += ["", "| When | Command | Source commit | Added | Modified | Removed | Changed | Problems |",
+              "|---|---|---|---|---|---|---|---|"]
+    for ts, _, e in newest:
+        c = e.get("counts") if isinstance(e.get("counts"), dict) else {}
+        commit = str(e.get("source_commit", "—")) + (" (dirty)" if e.get("source_dirty") else "")
+        when = ts + (" (baseline)" if e.get("baseline") else "")
+        lines.append(f"| {_cell(when)} | {_cell(str(e.get('command', '—')))} | {_cell(commit)} "
+                     f"| {c.get('added', 0)} | {c.get('modified', 0)} | {c.get('removed', 0)} "
+                     f"| {_cell(_sample(e))} | {_cell(_problems(e))} |")
+    body = "\n".join(lines) + "\n"
+    return path, _with_block(path, version, body), bad
 
 
 # --- the run -------------------------------------------------------------------
@@ -478,8 +595,10 @@ def run(ev, command, now, codebase_arg=None) -> dict:
 
     previous = _load_json(_full(ev, "index.json"))
     prev_files = {}
+    baseline = True  # nothing to diff against
     if isinstance(previous, dict) and isinstance(previous.get("files"), dict):
         prev_files = {k: v for k, v in previous["files"].items() if isinstance(v, dict)}
+        baseline = False
     elif os.path.exists(_full(ev, "index.json")):
         summary["warnings"].append("index.json was unreadable and has been rebuilt; "
                                    "provenance of files no command vouched for this run is unknown")
@@ -508,7 +627,7 @@ def run(ev, command, now, codebase_arg=None) -> dict:
             summary["provenance_updated"].append(p)
         elif before is not None and "source_commit" in before:
             entry["source_commit"] = before["source_commit"]
-            if "source_dirty" in before:
+            if isinstance(before.get("source_dirty"), bool):
                 entry["source_dirty"] = before["source_dirty"]
         if a is not None:
             inputs = _resolve_inputs(p, a, files, hashes, matches)
@@ -560,7 +679,7 @@ def run(ev, command, now, codebase_arg=None) -> dict:
         "schema_version": INDEX_SCHEMA_VERSION,
         "brownkit_version": version,
         "last_change_at": max(changed_ats) if changed_ats else None,
-        "navigation": sorted(path for path, _ in rendered),
+        "navigation": sorted([path for path, _ in rendered] + ["log.md", "log.jsonl"]),
         "files": entries,
     }
     text = json.dumps(index, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
@@ -571,6 +690,17 @@ def run(ev, command, now, codebase_arg=None) -> dict:
         with open(gitattributes, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(GITATTRIBUTES)
         summary["navigation"]["written"].append(".gitattributes")
+
+    # Run log, last: a run that fails before this point leaves no line, so the
+    # next run diffs against the same index.json and logs the changes once.
+    entry = log_entry(command, now, version, source, prev_files, entries, baseline,
+                      problems={"skipped": len(summary["skipped"]), "warnings": len(summary["warnings"])})
+    append_log(ev, entry)
+    log_path, log_text, bad_lines = render_log(ev, version)
+    summary["navigation"][_write_if_changed(_full(ev, log_path), log_text)].append(log_path)
+    if bad_lines:
+        summary["warnings"].append(f"{bad_lines} unreadable line(s) in log.jsonl were skipped in log.md")
+    summary["log"] = {"baseline": baseline, "counts": entry["counts"]}
 
     summary["files_indexed"] = len(entries)
     summary["capability_gaps"] = gaps

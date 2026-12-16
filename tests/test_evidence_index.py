@@ -111,11 +111,13 @@ class Idempotence(Project):
     use_git = True
 
     def test_byte_identical_rerun_with_a_different_clock(self):
+        # The run log records every run, so it is the one thing that changes.
+        log = ("log.jsonl", "log.md")
         self.index("discover", NOW_A)
-        before = self.snapshot()
+        before = self.snapshot(exclude=log)
         summary = self.index("discover", NOW_B)
-        self.assertEqual(self.snapshot(), before)
-        self.assertEqual(summary["navigation"]["written"], [])
+        self.assertEqual(self.snapshot(exclude=log), before)
+        self.assertEqual(summary["navigation"]["written"], ["log.md"])
         self.assertEqual(summary["stamped"], [])
 
     def test_changed_at_moves_only_on_a_hash_change(self):
@@ -533,7 +535,7 @@ class ReviewFixes(Project):
 
 
 class Schemas(Project):
-    def test_index_json_matches_its_schema(self):
+    def check_index_schema(self):
         self.put({"generate/handoff/team-a/reports/dev-slice.md": "# Slice\n", "discovery/notes.txt": "x"})
         self.index("finish")
         schema = json.loads((ROOT / "docs/schemas/index.schema.json").read_text())
@@ -548,6 +550,32 @@ class Schemas(Project):
                 self.assertRegex(ref, schema["$defs"]["ref"]["pattern"])
             if "phase" in entry:
                 self.assertIn(entry["phase"], entry_schema["properties"]["phase"]["enum"])
+            self.assertRegex(entry["changed_at"], schema["$defs"]["timestamp"]["pattern"])
+            if "source_commit" in entry:
+                self.assertIsInstance(entry["source_commit"], str, path)
+                self.assertRegex(entry["source_commit"], entry_schema["properties"]["source_commit"]["pattern"])
+            if "source_dirty" in entry:
+                self.assertIsInstance(entry["source_dirty"], bool, path)  # never null
+            if "registered" in entry:
+                self.assertIs(entry["registered"], False)
+        return data
+
+    def test_index_json_matches_its_schema(self):
+        data = self.check_index_schema()
+        self.assertTrue(any("source_commit" in e for e in data["files"].values()))
+        self.assertTrue(any("source_dirty" in e for e in data["files"].values()))
+
+    def test_unknown_dirty_state_is_omitted_not_null(self):
+        # git status failed: vouched entries carry source_commit but no source_dirty.
+        original = el.source_state
+        try:
+            el.source_state = lambda *a, **k: {"commit": "0123456789ab", "dirty": None}
+            data = self.check_index_schema()
+        finally:
+            el.source_state = original
+        vouched = [e for e in data["files"].values() if "source_commit" in e]
+        self.assertTrue(vouched)
+        self.assertFalse([e for e in vouched if "source_dirty" in e])
 
     def test_manifest_navigation_is_optional(self):
         schema = json.loads((ROOT / "docs/schemas/manifest.schema.json").read_text())

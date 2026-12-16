@@ -12,6 +12,7 @@ and write against them.
 | [`unified-risk-map.schema.json`](unified-risk-map.schema.json) | `/assess` (Phase 4–6) | `/report`, `/generate`, `/finish`, dashboards |
 | [`manifest.schema.json`](manifest.schema.json) | `/finish` | external consumers (CI, dashboards) |
 | [`index.schema.json`](index.schema.json) | `evidence-index` | `evidence-tree`, people, CI |
+| [`log-entry.schema.json`](log-entry.schema.json) | `evidence-index` (one line of `log.jsonl` per run) | people, CI |
 
 [`frontmatter.md`](frontmatter.md) and
 [`frontmatter.schema.json`](frontmatter.schema.json) define the provenance

@@ -249,6 +249,7 @@ class RegistryIsWellFormed(unittest.TestCase):
     def test_navigation_files(self):
         nav = {a.pattern: a for a in el.ARTIFACTS if a.phase == el.NAV_PHASE}
         self.assertEqual(set(nav), {"INDEX.md", "capabilities.md", "index.json", ".gitattributes",
+                                    "log.jsonl", "log.md",
                                     *(f"{area}/README.md" for area in el.AREAS)})
         self.assertEqual(el.NAV_PATTERNS, frozenset(nav))
         for a in nav.values():
