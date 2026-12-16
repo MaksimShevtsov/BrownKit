@@ -33,8 +33,8 @@ Keys always appear in the order below. Only `id`, `phase`, `produced_by` and
 |---|---|
 | `id` | The file's path inside `evidence/` without its extension. Stable across runs. |
 | `title` | A fixed name for this kind of artifact, taken from BrownKit's artifact registry. It's never copied from a heading in the document, so it can't drift when the body is edited. It never contains a capability ID or the words "Security Context" or "QA Context". Those strings are what the gate and the acceptance check search for in the body. `discovery/domain-model.md` has no `title`. |
-| `phase` | The pipeline phase that owns the file: `init`, `scan`, `discover`, `report`, `assess`, `generate`, `scaffold`, `finish`. Navigation files that BrownKit generates use `index`. |
-| `produced_by` | The command (`speckit.brownkit.<phase>`) or script (`evidence-index`) that wrote the block. |
+| `phase` | The pipeline phase that owns the file: `init`, `scan`, `discover`, `report`, `assess`, `generate`, `scaffold`, `finish`. Navigation files that BrownKit generates use `index`, and decision records use `decision`. |
+| `produced_by` | The command (`speckit.brownkit.<phase>`) or script (`evidence-index`, `evidence-decision`) that wrote the block. |
 | `brownkit_version` | The BrownKit version that wrote the block. |
 | `created` | When the current content first appeared, in UTC (`YYYY-MM-DDTHH:MM:SSZ`). Re-stamping unchanged content keeps the old value. |
 | `source_commit` | The first 12 characters of the analyzed repository's `HEAD` when the file was produced, or `none` when the code isn't in git. |
@@ -42,7 +42,16 @@ Keys always appear in the order below. Only `id`, `phase`, `produced_by` and
 | `inputs` | The evidence files this one was derived from, each as `path@sha256:<12 hex>`. The hash is the input's content hash (see below) at the time the file was produced. |
 | `status` | `collected`, or `partial` when the body reports something as `not-collected`. |
 | `links` | Relative links to related evidence files that exist. Back-links live only here, never in the body. |
-| `capabilities` | Capability IDs (`BC-NNN`), only in records about specific capabilities. |
+| `capabilities` | Capability IDs (`BC-NNN`), only in records about specific capabilities. Always a flow list (`[BC-003, BC-007]`), so a capability ID never starts a line. |
+| `kind` | Decision records only: `capability-lock`, `false-positive`, `mitigated-elsewhere`, `risk-acceptance` or `gate-waiver`. |
+| `subject` | Decision records only: what the decision is about. The finding ID, the capability ID for a waiver, or `l1-capabilities` for a lock. |
+| `findings` | Decision records only: the finding IDs (`V-014`, `T-BC-003-004`), as a flow list. |
+| `verdict_line` | `gate-waiver` only: the `BROWNKIT-GATE v1` line being waived, verbatim. |
+| `locked` | `capability-lock` only: one `BC-NNN Name` item per locked L1 capability. |
+| `decided_by` | Decision records only: who decided, as given. Free text; a role (`security lead`) is recommended over a personal name, since evidence is often committed to public repositories. |
+| `supersedes` | Decision records only: the IDs of the decisions this one replaces, as a flow list (`[DEC-1f0c9a42]`). Usually one; two or more when it settles a conflict, such as one left by merging two branches that each recorded a decision on the same finding. |
+| `expires` | Decision records only: the last day (`YYYY-MM-DD`) the decision applies. |
+| `origin` | Imported decisions only: the file they were imported from, as `path@sha256:<12 hex>`. |
 
 ## Format: a restricted YAML subset
 
@@ -53,7 +62,8 @@ write a small subset of YAML that a short parser handles exactly:
   quotes with JSON escapes.
 - `key: [a, b]` is a flow list of values.
 - `key:` followed by `  - item` lines is a block list. BrownKit writes lists
-  this way so they diff line by line.
+  this way so they diff line by line, except `capabilities` and `findings`,
+  which are always flow lists.
 - `true` and `false` are booleans, and digit-only values are integers.
   Everything else is a string. A string that would read as another type is
   quoted, for example `"true"` or a commit hash made only of digits.
@@ -88,7 +98,7 @@ Everything else never gets a block. Its provenance is kept outside the file:
 
 - **Only BrownKit's own block is touched.** A block is BrownKit's when it
   has a `brownkit_version:` line and a `produced_by:` naming a BrownKit
-  command or `evidence-index`. Re-stamping replaces only that block; the
+  command, `evidence-index` or `evidence-decision`. Re-stamping replaces only that block; the
   body is never modified. Some files are left alone:
   - a file that starts with someone else's block;
   - a file that isn't UTF-8 text.
@@ -108,3 +118,51 @@ Everything else never gets a block. Its provenance is kept outside the file:
 - **Times can be pinned.** Every timestamp comes from one clock. A script's
   `--now` value wins, then the `BROWNKIT_NOW` environment variable, then the
   system clock. All times are UTC with whole seconds.
+
+## Decision records
+
+Each file in `decisions/` is one decision, named
+`YYYY-MM-DD-<kind>-<subject>-<id>.md`. The block is the record and the body
+holds the rationale under a `# DEC-…` heading. A record is written once and
+never edited: a decision is changed or reversed by a new record whose
+`supersedes` names the old one.
+
+Recording refuses a second decision on a topic that already has an active
+one, unless the new one supersedes it. The topic is the finding for
+`false-positive`, `mitigated-elsewhere` and `risk-acceptance`, the
+capability and exact gate line for `gate-waiver`, and the single L1 set for
+`capability-lock`. A merge can still bring two active decisions on one
+topic together, one from each branch. `evidence-decision list` and
+`INDEX.md` mark them as a conflict, and a new record that supersedes both
+settles it. A decision that had expired by the day the other was recorded
+doesn't conflict with it.
+
+```yaml
+---
+id: DEC-1f0c9a42
+phase: decision
+produced_by: evidence-decision
+brownkit_version: 1.3.0
+created: 2026-12-15T10:02:11Z
+source_commit: 3f9a2c1e9b7d
+source_dirty: false
+capabilities: [BC-003]
+kind: false-positive
+subject: V-014
+findings: [V-014]
+decided_by: security lead
+---
+```
+
+The `id` is `DEC-` plus the first 8 hex characters of the sha256 of a JSON
+object with exactly these fields: `kind`, `subject`, `capabilities` and
+`findings` and `supersedes` (sorted lists, `[]` when absent),
+`verdict_line`, `locked` (sorted, or `null`), `rationale` and `expires`
+(`null` when absent). It is serialized with sorted keys, no spaces after separators and
+UTF-8 text. The rationale is normalized first: LF line endings, trailing
+spaces removed from each line, and blank lines trimmed from both ends.
+
+`created`, `source_commit`, `source_dirty`, `decided_by` and `origin` are not
+part of the ID. Recording the same decision again, on another day, branch or
+machine, or by another person, gives the same ID and changes nothing.
+Changing the substance, such as the rationale, gives a new ID.

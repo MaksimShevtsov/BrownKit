@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://brownkit.dev/schemas/fp-decisions.schema.json",
+  "title": "BrownKit fp-review file",
+  "description": "Input of `/speckit.brownkit.assess --fp-review <path>` and `evidence-decision import-fp-review --file <path>`: review decisions on findings from an earlier cycle. Entries use the catalog's own fields (id, status, rationale), so a reviewed copy of security/vulnerabilities/catalog.json is accepted as is. Each reviewed entry becomes one record in evidence/decisions/. Entries with any other status (absent, open, or a catalog status such as fixed) are not review decisions and are skipped with the reason. A malformed reviewed entry refuses the whole import. An object with both arrays is read through `decisions`.",
+  "anyOf": [
+    {"type": "array", "items": {"$ref": "#/$defs/entry"}},
+    {
+      "type": "object",
+      "required": ["decisions"],
+      "properties": {"decisions": {"type": "array", "items": {"$ref": "#/$defs/entry"}}}
+    },
+    {
+      "description": "A reviewed vulnerability catalog; other catalog fields are ignored.",
+      "type": "object",
+      "required": ["vulnerabilities"],
+      "properties": {"vulnerabilities": {"type": "array", "items": {"$ref": "#/$defs/entry"}}}
+    }
+  ],
+  "$defs": {
+    "decision_id": {"type": "string", "pattern": "^DEC-[0-9a-f]{8}$"},
+    "entry": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"description": "The finding ID.", "type": "string", "pattern": "^[A-Z][A-Z0-9]*(-[A-Za-z0-9]+)+$"},
+        "status": {
+          "description": "The review marker. false_positive -> a false-positive record, mitigated_elsewhere -> mitigated-elsewhere, accepted_risk -> risk-acceptance. Any other value, or none, is not a review decision: the entry is skipped.",
+          "type": "string"
+        },
+        "rationale": {"description": "Required for a reviewed entry; becomes the record's body.", "type": "string", "minLength": 1},
+        "capability": {"type": "string", "pattern": "^BC-[0-9]{3}$"},
+        "capabilities": {"description": "Used instead of capability when present.", "type": "array", "items": {"type": "string", "pattern": "^BC-[0-9]{3}$"}},
+        "decided_by": {"description": "Overrides --decided-by for this entry. A role is recommended over a name.", "type": "string", "minLength": 1},
+        "supersedes": {
+          "description": "The active decision(s) on this finding that this entry replaces: one ID, or a list to settle a conflict.",
+          "anyOf": [
+            {"$ref": "#/$defs/decision_id"},
+            {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/decision_id"}}
+          ]
+        },
+        "expires": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
+      },
+      "if": {"properties": {"status": {"enum": ["false_positive", "mitigated_elsewhere", "accepted_risk"]}}, "required": ["status"]},
+      "then": {"required": ["rationale"]}
+    }
+  }
+}

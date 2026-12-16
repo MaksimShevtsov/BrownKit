@@ -10,10 +10,10 @@ parsers — not from a model guessing.
   spec-kit's `scripts: { sh, ps }` convention.
 
 All scripts emit **JSON on stdout**. All of them except `evidence-index`
-write **nothing** to disk, so they compose cleanly into shell pipelines and
-into command prompts.
+and `evidence-decision` write **nothing** to disk, so they compose cleanly
+into shell pipelines and into command prompts.
 
-`evidence-index` is the one writer, and it writes only under
+`evidence-index` writes only under
 `--evidence-dir`: `index.json`, `INDEX.md`, the seven area `README.md`
 files, `capabilities.md`, `.gitattributes` (only when absent), one line
 appended to `log.jsonl` per run (the file is never rewritten), `log.md`
@@ -24,7 +24,23 @@ It never changes a file's body. Its only body edit is in
 `generate/handoff/`, where it removes a BrownKit block that was copied
 along with a parent file. A re-run with nothing changed rewrites nothing
 except the run log, which records that the run happened. On a merge conflict in any file it generates, take either side and re-run
-it.
+it. With `--command discover` it also records a `capability-lock` decision
+when the locked L1 set differs from the latest lock.
+
+`evidence-decision` writes one new file in `decisions/` per decision, one
+`log.jsonl` line per decision, and re-renders `log.md`, plus `INDEX.md` and
+`capabilities.md` when they exist. A decision file is never rewritten: a
+decision is changed or reversed by a new one with `--supersedes` (repeat
+it to replace several at once, such as two decisions on the same finding
+brought together by a merge; `list` and `INDEX.md` mark those as a
+conflict). The
+decision's ID is a hash of its substance, so recording the same decision
+twice is a no-op (`exists`). A different decision on the same finding (or
+the same capability and gate line) while another is active is refused
+unless it supersedes that one. `--decided-by` is free text: a role
+(`security lead`) is better than a personal name, since evidence is often
+committed to public repositories. Gate waivers are informational: `/gate`
+lists them, but they never change its verdict.
 
 ## Script index
 
@@ -39,6 +55,7 @@ it.
 | `gate-verdict` | `/gate` (hook) | Deterministic `PASS / WARN / BLOCK / NOT-ASSESSED` verdict for one capability from the `/assess` evidence tree; emits the canonical `BROWNKIT-GATE v1` verdict line the hook quotes verbatim. |
 | `evidence-tree` | people; not yet called by a command | Read-only map of the evidence folder by area: each registered artifact as `collected` or `not-collected (run /<phase>)`, plus any `unregistered` file. `--outline` shows a file's headings (markdown) or top-level keys (JSON); `--status` gives per-area counts. Descriptions come from the artifact registry in `python/evidence_lib.py`, never from document headings. |
 | `evidence-index` | people; not yet called by a command | Rebuilds the navigation layer after a writing command: `index.json` (per-file hash, provenance, inputs), `INDEX.md`, area `README.md`s, `capabilities.md`, and frontmatter on the command's own markdown. `--command <phase>` vouches only for that phase's files; `--command adopt` stamps every eligible file without vouching for a commit. |
+| `evidence-decision` | people; not yet called by a command | Records decisions as files in `decisions/`: `record` (false positive, mitigated elsewhere, accepted risk on one finding), `waive` (one gate BLOCK/WARN line), `import-fp-review` (an fp-review file, see [`fp-decisions.schema.json`](../docs/schemas/fp-decisions.schema.json)), and `list` with each decision's state (active, superseded, expired) and any conflicts. |
 | `check-prompt-refs` | repo maintenance | Verify every `context.json → path` reference in `commands/*.md` resolves against `context.schema.json`. Python only — no shims. |
 
 ## Invocation examples
@@ -55,6 +72,9 @@ scripts/bash/gate-verdict.sh --capability BC-007 --l2 BC-007-03,BC-007-05
 scripts/bash/evidence-tree.sh --format text
 scripts/bash/evidence-tree.sh --outline discovery/l1-capabilities.md --format text
 scripts/bash/evidence-index.sh --command report --format text
+scripts/bash/evidence-decision.sh record --kind false-positive --finding V-014 --capability BC-003 \
+  --decided-by "security lead" --reason "Input is validated by the gateway before it reaches this code."
+scripts/bash/evidence-decision.sh list --state active --format text
 python scripts/python/check_prompt_refs.py
 ```
 
@@ -97,6 +117,12 @@ Every script handles its own "not-collected" path:
   `index.json` is rebuilt, with a warning. When `git status` fails on the
   analyzed code, `source_dirty` is not recorded and a warning says so. The
   code is never assumed clean.
+- `evidence-decision` exits 1 and writes nothing when it refuses: a
+  contradicting active decision, a bad `--supersedes`, or a malformed
+  reviewed entry in an fp-review file. Entries that aren't review decisions
+  (open, or a catalog status such as `fixed`) are skipped with the reason. A decision file it can't read, or one edited
+  by hand (its content no longer matches its ID), is reported by `list` and
+  `evidence-index`, and is never repaired.
 - `evidence-tree` exits 0 with `{"initialized": false}` (text: `not
   initialized (run /speckit.brownkit.init)`) when the evidence folder is
   missing or has no files, so a hook that runs before `/init` doesn't fail.

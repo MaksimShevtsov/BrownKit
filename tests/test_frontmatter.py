@@ -159,6 +159,17 @@ class Parser(unittest.TestCase):
             self.assertIsNone(meta, name)
             self.assertTrue(err, name)
 
+    def test_flow_keys_are_emitted_inline_and_read_back(self):
+        block = el.emit_frontmatter({"id": "x", "capabilities": ["BC-001", "BC-002"], "findings": ["V-1, odd"],
+                                     "inputs": ["a@sha256:0123456789ab"]})
+        self.assertIn("\ncapabilities: [BC-001, BC-002]\n", block)
+        self.assertIn('\nfindings: ["V-1, odd"]\n', block)
+        self.assertIn("\ninputs:\n  - a@sha256:0123456789ab\n", block)
+        meta, _, err = el.parse_frontmatter(block + "body\n")
+        self.assertIsNone(err)
+        self.assertEqual(meta["capabilities"], ["BC-001", "BC-002"])
+        self.assertEqual(meta["findings"], ["V-1, odd"])
+
     def test_emitter_refuses_unsupported_values(self):
         for meta in ({"a": {"b": 1}}, {"a": "x\ny"}, {"a": None}, {"a": [["b"]]}, {"a": 1.5}):
             with self.assertRaises(el.FrontmatterError, msg=meta):
@@ -418,9 +429,9 @@ class InputsTable(unittest.TestCase):
 
     def test_everything_after_init_has_inputs(self):
         # Navigation files are views of the whole index, not derived from
-        # a fixed set of inputs.
+        # a fixed set of inputs; decision records are a person's judgement.
         for a in el.ARTIFACTS:
-            if a.phase in ("init", el.NAV_PHASE):
+            if a.phase in ("init", el.NAV_PHASE, el.DECISION_PHASE):
                 self.assertEqual(a.inputs, (), a.pattern)
             else:
                 self.assertTrue(a.inputs, f"{a.pattern} ({a.phase}) has no inputs")
@@ -430,7 +441,7 @@ class InputsTable(unittest.TestCase):
         writes the artifact (by file name, or by folder for per-capability
         files), or the prompt states the dependency in the quoted words."""
         for a in el.ARTIFACTS:
-            if a.phase in ("init", el.NAV_PHASE):
+            if a.phase in ("init", el.NAV_PHASE, el.DECISION_PHASE):
                 continue
             prompt = (ROOT / "commands" / f"{a.phase}.md").read_text(encoding="utf-8")
             for i in a.inputs:
@@ -466,7 +477,7 @@ class SchemaMatchesLibrary(unittest.TestCase):
         self.assertEqual(tuple(self.schema["properties"]), el.FRONTMATTER_KEYS)
 
     def test_phase_enum(self):
-        self.assertEqual(self.schema["properties"]["phase"]["enum"], list(el.PHASES) + ["index"])
+        self.assertEqual(self.schema["properties"]["phase"]["enum"], list(el.PHASES) + ["index", "decision"])
 
     def test_realistic_metadata_matches_the_patterns(self):
         props = self.schema["properties"]

@@ -2,52 +2,87 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://brownkit.dev/schemas/log-entry.schema.json",
   "title": "BrownKit run-log entry",
-  "description": "One line of evidence/log.jsonl. The file is append-only: one line per evidence-index run, never rewritten. log.md is rendered from it.",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["v", "ts", "command", "brownkit_version", "source_commit", "source_dirty", "changed", "counts", "baseline", "problems"],
-  "properties": {
-    "v": {"const": 1},
-    "ts": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
-    "command": {"enum": ["init", "scan", "discover", "report", "assess", "generate", "scaffold", "finish", "adopt"]},
-    "brownkit_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
-    "source_commit": {"type": "string", "pattern": "^([0-9a-f]{12}|none)$"},
-    "source_dirty": {"description": "null when git status failed (unknown, never assumed clean).", "type": ["boolean", "null"]},
-    "changed": {
-      "description": "Paths added, modified or removed since the previous index, by content hash. Each list keeps at most 50 paths, sorted.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["added", "modified", "removed"],
-      "properties": {
-        "added": {"$ref": "#/$defs/paths"},
-        "modified": {"$ref": "#/$defs/paths"},
-        "removed": {"$ref": "#/$defs/paths"}
-      }
-    },
-    "counts": {
-      "description": "Exact counts, even when a list in changed is capped.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["added", "modified", "removed"],
-      "properties": {
-        "added": {"type": "integer", "minimum": 0},
-        "modified": {"type": "integer", "minimum": 0},
-        "removed": {"type": "integer", "minimum": 0}
-      }
-    },
-    "baseline": {"description": "true when there was no readable previous index, so every file counts as added.", "type": "boolean"},
-    "problems": {
-      "description": "How many stamps the run skipped and how many warnings it raised before writing this line.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["skipped", "warnings"],
-      "properties": {
-        "skipped": {"type": "integer", "minimum": 0},
-        "warnings": {"type": "integer", "minimum": 0}
-      }
-    }
-  },
+  "description": "One line of evidence/log.jsonl. The file is append-only: one line per evidence-index run or recorded decision, never rewritten. log.md is rendered from it.",
+  "oneOf": [{"$ref": "#/$defs/run"}, {"$ref": "#/$defs/decision"}],
   "$defs": {
+    "run": {
+      "description": "One evidence-index run.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "ts", "command", "brownkit_version", "source_commit", "source_dirty", "changed", "counts", "baseline", "problems"],
+      "properties": {
+        "v": {"const": 1},
+        "ts": {"$ref": "#/$defs/ts"},
+        "command": {"enum": ["init", "scan", "discover", "report", "assess", "generate", "scaffold", "finish", "adopt"]},
+        "brownkit_version": {"$ref": "#/$defs/version"},
+        "source_commit": {"$ref": "#/$defs/commit"},
+        "source_dirty": {"$ref": "#/$defs/dirty"},
+        "changed": {
+          "description": "Paths added, modified or removed since the previous index, by content hash. Each list keeps at most 50 paths, sorted.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["added", "modified", "removed"],
+          "properties": {
+            "added": {"$ref": "#/$defs/paths"},
+            "modified": {"$ref": "#/$defs/paths"},
+            "removed": {"$ref": "#/$defs/paths"}
+          }
+        },
+        "counts": {
+          "description": "Exact counts, even when a list in changed is capped.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["added", "modified", "removed"],
+          "properties": {
+            "added": {"type": "integer", "minimum": 0},
+            "modified": {"type": "integer", "minimum": 0},
+            "removed": {"type": "integer", "minimum": 0}
+          }
+        },
+        "baseline": {"description": "true when there was no readable previous index, so every file counts as added.", "type": "boolean"},
+        "problems": {
+          "description": "How many stamps the run skipped and how many warnings it raised before writing this line.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["skipped", "warnings"],
+          "properties": {
+            "skipped": {"type": "integer", "minimum": 0},
+            "warnings": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    },
+    "decision": {
+      "description": "A decision recorded by evidence-decision, or a capability lock recorded by evidence-index --command discover. Written together with the decision file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "ts", "command", "brownkit_version", "source_commit", "source_dirty", "decision"],
+      "properties": {
+        "v": {"const": 1},
+        "ts": {"$ref": "#/$defs/ts"},
+        "command": {"const": "decision"},
+        "brownkit_version": {"$ref": "#/$defs/version"},
+        "source_commit": {"$ref": "#/$defs/commit"},
+        "source_dirty": {"$ref": "#/$defs/dirty"},
+        "decision": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "kind", "subject", "file", "supersedes"],
+          "properties": {
+            "id": {"$ref": "#/$defs/decision_id"},
+            "kind": {"enum": ["capability-lock", "false-positive", "mitigated-elsewhere", "risk-acceptance", "gate-waiver"]},
+            "subject": {"type": "string", "minLength": 1},
+            "file": {"type": "string", "pattern": "^decisions/[^/]+\\.md$"},
+            "supersedes": {"description": "The decisions this one replaces; [] when none.", "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/decision_id"}}
+          }
+        }
+      }
+    },
+    "ts": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "commit": {"type": "string", "pattern": "^([0-9a-f]{12}|none)$"},
+    "dirty": {"description": "null when git status failed (unknown, never assumed clean).", "type": ["boolean", "null"]},
+    "decision_id": {"type": "string", "pattern": "^DEC-[0-9a-f]{8}$"},
     "paths": {"type": "array", "maxItems": 50, "items": {"type": "string"}}
   }
 }

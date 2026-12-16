@@ -13,7 +13,9 @@ It writes only under the evidence dir:
   (`adopt` stamps every eligible file);
 - `.gitattributes`, only when the evidence folder has none;
 - one line appended to `log.jsonl` (never rewritten), and `log.md`
-  re-rendered from it.
+  re-rendered from it;
+- with `--command discover`, a `capability-lock` decision record in
+  `decisions/` when the locked L1 set differs from the latest lock.
 
 Provenance is per file. `--command X` vouches only for the files X wrote: the
 registry entries of phase X, narrowed to `workflow.json` ->
@@ -358,7 +360,15 @@ def _composite_text(unified, bc):
     return str(value)
 
 
-def render_capabilities(ev, files, l1, gaps, version, l1_exists=False):
+def _current(decisions):
+    """Decisions not superseded by another. Expiry isn't applied here: it
+    depends on the day, and generated files must not change with the clock;
+    the expiry date is shown instead."""
+    replaced = {old for d in decisions for old in d.get("supersedes") or []}
+    return [d for d in decisions if d["id"] not in replaced]
+
+
+def render_capabilities(ev, files, l1, gaps, version, l1_exists=False, decisions=()):
     path = "capabilities.md"
     have = set(files)
     lines = ["# Capabilities", "", GENERATED_NOTE, ""]
@@ -371,8 +381,9 @@ def render_capabilities(ev, files, l1, gaps, version, l1_exists=False):
               "A cell links to the evidence when it exists and says `not-collected` otherwise.", ""]
     unified = _load_json(_full(ev, "risk/unified-risk-map.json")) if "risk/unified-risk-map.json" in have else None
     dm = "discovery/domain-model.md" in have
-    lines += ["| ID | Name | Domain model | Threats | Unified risk | Context | Spec seed | Gaps |",
-              "|---|---|---|---|---|---|---|---|"]
+    lines += ["| ID | Name | Domain model | Threats | Unified risk | Context | Spec seed | Decisions | Gaps |",
+              "|---|---|---|---|---|---|---|---|---|"]
+    current = _current(decisions)
     for bc, name in l1:
         threats = f"security/threats/{bc}.json"
         ctx_dir = f"generate/capability-contexts/{bc}/"
@@ -384,6 +395,7 @@ def render_capabilities(ev, files, l1, gaps, version, l1_exists=False):
             _composite_text(unified, bc),
             _link("context", ctx_dir) if any(f.startswith(ctx_dir) for f in have) else "not-collected",
             _link("seed", seed) if seed in have else "not-collected",
+            ", ".join(_link(d["id"], d["path"]) for d in current if bc in (d.get("capabilities") or ())) or "—",
             ", ".join(f"`{p}`" for p in gaps.get(bc, ())) or "—",
         ]
         lines.append("| " + " | ".join(cells) + " |")
@@ -400,7 +412,56 @@ ROOT_FILES = (
 )
 
 
-def render_index(tree, files, l1, version):
+# INDEX.md stays short (it is the entry map, read first), so the Decisions
+# section shows counts, the newest few and at most a few conflicts; the full
+# list is `evidence-decision list`. An fp-review import can add dozens.
+DECISIONS_SHOWN = 10
+CONFLICTS_SHOWN = 5
+
+
+def _decision_lines(decisions, problems):
+    current = _current(decisions)
+    lines = ["", "## Decisions", ""]
+    if not decisions and not problems:
+        return lines + ["No decisions recorded. `evidence-decision` records waivers, false positives, "
+                        "accepted risks and mitigations; `/discover` records capability locks."]
+    replaced = len(decisions) - len(current)
+    by_kind = [f"{sum(d['kind'] == k for d in current)} {k}" for k in el.DECISION_KINDS
+               if any(d["kind"] == k for d in current)]
+    lines.append(f"{len(current)} current" + (f" ({', '.join(by_kind)})" if by_kind else "")
+                 + (f", {replaced} superseded" if replaced else "")
+                 + ". Each file in `decisions/` is written once and never edited; a change is a new "
+                 "record that supersedes the old one.")
+    if problems:
+        shown = ", ".join(f"`{p['path']}`" for p in problems[:CONFLICTS_SHOWN])
+        more = len(problems) - CONFLICTS_SHOWN
+        lines.append(f"{len(problems)} file(s) in `decisions/` could not be read or were edited by hand: "
+                     + shown + (f" +{more} more" if more > 0 else ""))
+    groups = el.conflict_groups(decisions)
+    if groups:
+        lines += ["", f"**Conflicts:** {len(groups)} topic(s) have more than one decision in force, "
+                  "usually after merging two branches. Record one decision that supersedes all of "
+                  "them (`--supersedes` once per ID):", ""]
+        subjects = {d["id"]: d["subject"] for d in decisions}
+        for subject, ids in sorted((subjects[g[0]], g) for g in groups)[:CONFLICTS_SHOWN]:
+            lines.append(f"- {_cell(subject)}: {', '.join(ids)}")
+        if len(groups) > CONFLICTS_SHOWN:
+            lines.append(f"- +{len(groups) - CONFLICTS_SHOWN} more: `evidence-decision list --conflicts`")
+    if current:
+        newest = sorted(current, key=lambda d: (d["created"], d["id"]), reverse=True)[:DECISIONS_SHOWN]
+        shown = (f"The newest {len(newest)} of {len(current)} current decisions"
+                 if len(current) > len(newest) else "Current decisions, newest first")
+        lines += ["", shown + "; `evidence-decision list` shows all of them, with expiry.", "",
+                  "| ID | Kind | Subject | Capabilities | Decided by | Recorded | Expires |",
+                  "|---|---|---|---|---|---|---|"]
+        for d in newest:
+            lines.append(f"| {_link(d['id'], d['path'])} | {d['kind']} | {_cell(d['subject'])} "
+                         f"| {', '.join(d.get('capabilities') or []) or '—'} | {_cell(d['decided_by'])} "
+                         f"| {d['created'][:10]} | {d.get('expires') or '—'} |")
+    return lines
+
+
+def render_index(tree, files, l1, version, decisions=(), decision_problems=()):
     path = "INDEX.md"
     have = set(files)
     lines = ["# Evidence index", "", GENERATED_NOTE,
@@ -422,6 +483,7 @@ def render_index(tree, files, l1, version):
     for name, what, cmd in ROOT_FILES:
         lines.append(f"- {_link(name, name)}: {what}" if name in have
                      else f"- {name}: not-collected (run {cmd})")
+    lines += _decision_lines(decisions, decision_problems)
     lines += ["", "## How to navigate", "",
               "1. Run `evidence-tree --format text` to see what exists and what is missing.",
               "2. Open an area's `README.md` from the table above, then its read-first file.",
@@ -430,6 +492,32 @@ def render_index(tree, files, l1, version):
               "5. On a merge conflict in a generated file, take either side and re-run `evidence-index`."]
     body = "\n".join(lines) + "\n"
     return path, _with_block(path, version, body)
+
+
+def render_overview(ev, version, files, tree):
+    """capabilities.md and INDEX.md, the two views that list decisions. Also
+    called by evidence-decision after it records one, so both stay current
+    without a full index run; the output is the same either way."""
+    l1, l1_exists = _l1(ev)
+    decisions, problems = el.read_decisions(ev)
+    gaps = capability_gaps(files, [bc for bc, _ in l1])
+    rendered = [render_capabilities(ev, files, l1, gaps, version, l1_exists, decisions),
+                render_index(tree, files, l1, version, decisions, problems)]
+    return rendered, {"l1": l1, "l1_exists": l1_exists, "gaps": gaps, "decision_problems": problems}
+
+
+def evidence_files(ev):
+    """Files that count as evidence: everything except navigation files,
+    hidden placeholders and our own temp files."""
+    out = []
+    for p in et._files_on_disk(ev):
+        if p.split("/")[-1].startswith(".brownkit-"):
+            continue
+        hits = el.lookup(p, evidence_dir="")
+        if hits and hits[0].pattern in (el.NAV_PATTERNS | et.HIDDEN_PATTERNS):
+            continue
+        out.append(p)
+    return out
 
 
 # --- run log -------------------------------------------------------------------
@@ -448,6 +536,17 @@ def log_entry(command, now, version, source, prev_files, entries, baseline, prob
         "counts": {"added": len(added), "modified": len(modified), "removed": len(removed)},
         "baseline": baseline,
         "problems": dict(problems or {"skipped": 0, "warnings": 0}),
+    }
+
+
+def decision_log_entry(now, version, source, record, path):
+    """The log line for a newly recorded decision. Written with the record
+    itself, so the history shows who decided what, and when, in order."""
+    return {
+        "v": LOG_VERSION, "ts": now, "command": "decision", "brownkit_version": version,
+        "source_commit": source["commit"], "source_dirty": source["dirty"],
+        "decision": {"id": record["id"], "kind": record["kind"], "subject": record["subject"],
+                     "file": path, "supersedes": sorted(record.get("supersedes") or [])},
     }
 
 
@@ -500,6 +599,16 @@ def _sample(entry):
     return ", ".join(f"`{n}`" for n in shown) + (f" +{more} more" if more > 0 else "") or "—"
 
 
+def _decision_row(ts, e):
+    d = e["decision"]
+    what = f"{d.get('id', '?')} {d.get('kind', '?')} {d.get('subject', '?')}"
+    old = d.get("supersedes")
+    if old:
+        what += ", supersedes " + (", ".join(map(str, old)) if isinstance(old, list) else str(old))
+    commit = str(e.get("source_commit", "—")) + (" (dirty)" if e.get("source_dirty") else "")
+    return f"| {_cell(ts)} | decision | {_cell(commit)} | — | — | — | {_cell(what)} | — |"
+
+
 def _problems(entry):
     p = entry.get("problems") if isinstance(entry.get("problems"), dict) else {}
     parts = [f"{p[k]} {k}" for k in ("skipped", "warnings") if isinstance(p.get(k), int) and p[k]]
@@ -528,6 +637,9 @@ def render_log(ev, version):
     lines += ["", "| When | Command | Source commit | Added | Modified | Removed | Changed | Problems |",
               "|---|---|---|---|---|---|---|---|"]
     for ts, _, e in newest:
+        if isinstance(e.get("decision"), dict):
+            lines.append(_decision_row(ts, e))
+            continue
         c = e.get("counts") if isinstance(e.get("counts"), dict) else {}
         commit = str(e.get("source_commit", "—")) + (" (dirty)" if e.get("source_dirty") else "")
         when = ts + (" (baseline)" if e.get("baseline") else "")
@@ -536,6 +648,38 @@ def render_log(ev, version):
                      f"| {_cell(_sample(e))} | {_cell(_problems(e))} |")
     body = "\n".join(lines) + "\n"
     return path, _with_block(path, version, body), bad
+
+
+# --- capability lock -------------------------------------------------------------
+
+LOCK_RATIONALE = "The locked L1 capability set, as /discover wrote it to discovery/l1-capabilities.md."
+
+
+def capability_lock(ev, now, version, source):
+    """Record a capability-lock decision when the L1 set (IDs and names)
+    differs from the current lock, superseding every current lock: after a
+    merge there may be two, one per branch, and the new lock settles it.
+    Nothing is recorded when the one current lock already has this set or
+    there is no parsable L1 file, so a re-run of /discover adds nothing.
+    Returns the new record, or None."""
+    l1, _ = _l1(ev)
+    if not l1:
+        return None
+    locked = sorted(f"{bc} {name}".rstrip() for bc, name in l1)
+    decisions, _ = el.read_decisions(ev)
+    locks = [d for d in _current(decisions) if d["kind"] == "capability-lock"]
+    if len(locks) == 1 and sorted(locks[0].get("locked") or []) == locked:
+        return None
+    record = {"kind": "capability-lock", "subject": el.LOCK_SUBJECT, "locked": locked, "rationale": LOCK_RATIONALE,
+              "supersedes": sorted(d["id"] for d in locks),
+              "decided_by": "speckit.brownkit.discover", "created": now,
+              "source_commit": source["commit"], "source_dirty": source["dirty"]}
+    record["id"] = el.decision_id(record)
+    if any(d["id"] == record["id"] for d in decisions):
+        return None  # the same lock already exists (superseded); nothing new to say
+    path = el.write_decision(ev, record, version, "evidence-index")
+    append_log(ev, decision_log_entry(now, version, source, record, path))
+    return record
 
 
 # --- the run -------------------------------------------------------------------
@@ -563,7 +707,7 @@ def run(ev, command, now, codebase_arg=None) -> dict:
     source = el.source_state(codebase, exclude=[ev])
     summary = {"command": command, "evidence_dir": ev, "source": source, "provenance_updated": [],
                "stamped": [], "skipped": [], "stripped": [], "navigation": {"written": [], "unchanged": []},
-               "warnings": []}
+               "decisions_recorded": [], "warnings": []}
     if version == "0.0.0":
         summary["warnings"].append("BrownKit's version couldn't be read from extension.yml; stamps say 0.0.0")
     if source.get("dirty") is None:
@@ -587,10 +731,14 @@ def run(ev, command, now, codebase_arg=None) -> dict:
                 el._write_atomic(full, stripped.encode("utf-8"))
                 summary["stripped"].append(p)
 
-    files = [p for p in et._files_on_disk(ev)
-             if not p.split("/")[-1].startswith(".brownkit-")
-             and not (el.lookup(p, evidence_dir="") and el.lookup(p, evidence_dir="")[0].pattern
-                      in (el.NAV_PATTERNS | et.HIDDEN_PATTERNS))]
+    # The lock is a record of its own, written with its own log line; it is
+    # made before the files are listed so this run indexes it.
+    if command == "discover":
+        lock = capability_lock(ev, now, version, source)
+        if lock is not None:
+            summary["decisions_recorded"].append(lock["id"])
+
+    files = evidence_files(ev)
     hashes = {p: el.content_hash(_full(ev, p), el.strips_frontmatter(p, evidence_dir="")) for p in files}
 
     previous = _load_json(_full(ev, "index.json"))
@@ -662,14 +810,15 @@ def run(ev, command, now, codebase_arg=None) -> dict:
             summary["skipped"].append({"path": p, "reason": result})
 
     # Navigation files.
-    l1, l1_exists = _l1(ev)
-    if l1_exists and not l1:
-        summary["warnings"].append(L1_UNPARSED)
-    gaps = capability_gaps(files, [bc for bc, _ in l1])
     tree = et.build_tree(ev)
+    overview, info = render_overview(ev, version, files, tree)
+    l1, gaps = info["l1"], info["gaps"]
+    if info["l1_exists"] and not l1:
+        summary["warnings"].append(L1_UNPARSED)
+    for p in info["decision_problems"]:
+        summary["warnings"].append(f"{p['path']}: {p['problem']}")
     rendered = [render_area_readme(area, tree, entries, gaps, version) for area in el.AREAS]
-    rendered.append(render_capabilities(ev, files, l1, gaps, version, l1_exists))
-    rendered.append(render_index(tree, files, l1, version))
+    rendered += overview
     for path, text in rendered:
         state = _write_if_changed(_full(ev, path), text)
         summary["navigation"][state].append(path)
@@ -718,7 +867,7 @@ def _text(summary: dict) -> str:
              f"{', dirty unknown' if src['dirty'] is None else ''})"]
     nav = summary["navigation"]
     lines.append(f"  navigation: {len(nav['written'])} written, {len(nav['unchanged'])} unchanged")
-    for key in ("provenance_updated", "stamped", "stripped"):
+    for key in ("provenance_updated", "stamped", "stripped", "decisions_recorded"):
         if summary[key]:
             lines.append(f"  {key.replace('_', ' ')}: " + ", ".join(summary[key]))
     for skip in summary["skipped"]:

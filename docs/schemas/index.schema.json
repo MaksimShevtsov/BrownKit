@@ -37,7 +37,7 @@
           "type": "string", "pattern": "^[0-9a-f]{64}$"
         },
         "changed_at": {"description": "When this content first appeared.", "$ref": "#/$defs/timestamp"},
-        "phase": {"enum": ["init", "scan", "discover", "report", "assess", "generate", "scaffold", "finish"]},
+        "phase": {"enum": ["init", "scan", "discover", "report", "assess", "generate", "scaffold", "finish", "decision"]},
         "registered": {"description": "false for a file the artifact registry doesn't know.", "const": false},
         "source_commit": {
           "description": "HEAD of the analyzed code (12 hex) when a command last vouched for this file; none outside git. Absent when no command has vouched for it yet.",

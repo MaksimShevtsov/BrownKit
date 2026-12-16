@@ -42,6 +42,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is written last, so a run that fails leaves none. `log.md` shows the
   newest 50 runs. Lines that a union merge interleaves render the same on
   every machine. Schema: `docs/schemas/log-entry.schema.json`.
+- `evidence-decision` helper script (bash and PowerShell shims), not yet
+  called by any command. It records decisions in `evidence/decisions/`, one
+  file each, never rewritten: false positives, findings mitigated
+  elsewhere, accepted risks, and gate waivers. `import-fp-review` turns an
+  fp-review file into records, copying each entry and citing the file by
+  hash. A decision's ID is a hash of its substance, so recording it again
+  is a no-op. A contradicting decision must name the one it supersedes;
+  `--supersedes` repeats, so one record can settle two decisions that a
+  merge brought together, and `list` and `INDEX.md` mark such conflicts.
+  Waivers are informational and never change a gate verdict.
+  `evidence-index --command discover` records a capability lock when the
+  L1 set changes. `INDEX.md` counts current decisions and lists the newest, `capabilities.md`
+  links them per capability, and the run log records each one. Schemas:
+  `docs/schemas/fp-decisions.schema.json`, and decision keys in the
+  frontmatter schema.
 - `docs/schemas/index.schema.json`; `manifest.schema.json` gains an optional
   `navigation` object.
 

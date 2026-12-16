@@ -218,7 +218,7 @@ class RegistryIsWellFormed(unittest.TestCase):
     def test_areas_and_phases_are_known(self):
         for a in el.ARTIFACTS:
             self.assertIn(a.area, set(el.AREAS) | {"root"}, a.pattern)
-            self.assertIn(a.phase, el.PHASES + (el.NAV_PHASE,), a.pattern)
+            self.assertIn(a.phase, el.PHASES + (el.NAV_PHASE, el.DECISION_PHASE), a.pattern)
             if a.area != "root":
                 self.assertTrue(a.pattern.startswith(a.area + "/"), a.pattern)
 

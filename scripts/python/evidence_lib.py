@@ -18,9 +18,9 @@ name except `shared`, see TEAM_TOKEN). There is no other wildcard.
 Paths given to `match()` and `lookup()` are normalized first, see
 `normalize()`.
 
-Provenance primitives (frontmatter, `content_hash`, `now`) are described
-in their own sections below; the frontmatter format is user documentation
-in docs/schemas/frontmatter.md.
+Provenance primitives (frontmatter, `content_hash`, `now`) and decision
+records are described in their own sections below; the frontmatter format
+is user documentation in docs/schemas/frontmatter.md.
 """
 
 from __future__ import annotations
@@ -74,12 +74,16 @@ PHASES = ("init", "scan", "discover", "report", "assess", "generate", "scaffold"
 # every writing command, so they belong to no single pipeline phase.
 NAV_PHASE = "index"
 
+# Phase of decision records (decisions/*.md). People record them with
+# evidence-decision at any point; /discover adds capability locks.
+DECISION_PHASE = "decision"
+
 
 @dataclass(frozen=True)
 class Artifact:
     pattern: str
     area: str                     # one of AREAS, or "root" for evidence-level files
-    phase: str                    # one of PHASES
+    phase: str                    # one of PHASES, NAV_PHASE or DECISION_PHASE
     description: str
     title: Optional[str] = None   # fixed string; never copied from a document heading
     read_first: Optional[int] = None  # rank inside the area's "Read first" list
@@ -244,6 +248,9 @@ ARTIFACTS = (
       optional=True),
     A("log.md", "root", NAV_PHASE, "The newest run-log entries, rendered from log.jsonl",
       title="Run log", stamp=True, optional=True),
+    A("decisions/*.md", "root", DECISION_PHASE,
+      "One decision record (waiver, false positive, accepted risk, capability lock); never rewritten",
+      optional=True),
     *(A(f"{area}/README.md", area, NAV_PHASE, f"Index of {area}/: read-first files, contents, gaps",
         title=f"{area.capitalize()} index", stamp=True, optional=True) for area in AREAS),
 )
@@ -518,7 +525,16 @@ def by_area(area: str) -> list[Artifact]:
 # them in sorted order, so a block is byte-for-byte reproducible.
 
 FRONTMATTER_KEYS = ("id", "title", "phase", "produced_by", "brownkit_version", "created",
-                    "source_commit", "source_dirty", "inputs", "status", "links", "capabilities")
+                    "source_commit", "source_dirty", "inputs", "status", "links", "capabilities",
+                    # decision records only
+                    "kind", "subject", "findings", "verdict_line", "locked", "decided_by",
+                    "supersedes", "expires", "origin")
+
+# Emitted as `key: [a, b]` instead of a block list. A capability ID then
+# never starts a line of its own, so no `BC-NNN:` line (the L1 header form
+# the gate parses) can appear in a block, whatever the value. `supersedes`
+# is short and reads better on one line.
+FLOW_KEYS = ("capabilities", "findings", "supersedes")
 
 _BOM = "\ufeff"
 _DELIM = re.compile(r"---[ \t]*\r?\n")
@@ -535,7 +551,7 @@ _RESERVED_PLAIN = {"true", "false", "yes", "no", "on", "off", "null", "~", ""}
 # script. Matched per line, so it also recognizes a damaged BrownKit block.
 _BK_VERSION_LINE = re.compile(r"^brownkit_version:[ \t]*\S", re.MULTILINE)
 _BK_PRODUCER_LINE = re.compile(
-    r"""^produced_by:[ \t]*["']?(?:speckit\.brownkit\.[a-z-]+|evidence-index)["']?[ \t]*\r?$""",
+    r"""^produced_by:[ \t]*["']?(?:speckit\.brownkit\.[a-z-]+|evidence-index|evidence-decision)["']?[ \t]*\r?$""",
     re.MULTILINE)
 
 
@@ -690,7 +706,8 @@ def _emit_scalar(value) -> str:
 
 def emit_frontmatter(meta: dict) -> str:
     """The full block, `---` lines included, LF endings. Lists are emitted as
-    block lists (one item per line, easy to diff); empty lists as `[]`."""
+    block lists (one item per line, easy to diff), except FLOW_KEYS; empty
+    lists as `[]`."""
     order = [k for k in FRONTMATTER_KEYS if k in meta]
     order += sorted(k for k in meta if k not in FRONTMATTER_KEYS)
     lines = ["---"]
@@ -703,6 +720,11 @@ def emit_frontmatter(meta: dict) -> str:
         if isinstance(value, (list, tuple)):
             if not value:
                 lines.append(f"{key}: []")
+                continue
+            if key in FLOW_KEYS:
+                if any(isinstance(item, (list, tuple, dict)) for item in value):
+                    raise FrontmatterError(f"{key}: nested collections are not supported")
+                lines.append(f"{key}: [" + ", ".join(_emit_scalar(item) for item in value) + "]")
                 continue
             lines.append(f"{key}:")
             for item in value:
@@ -946,3 +968,228 @@ def source_state(codebase: str, exclude: list = ()) -> dict:
     if status is None or status.returncode != 0:
         return {"commit": commit, "dirty": None}
     return {"commit": commit, "dirty": bool(status.stdout.strip())}
+
+
+# --- decision records ----------------------------------------------------------
+#
+# A decision is one markdown file under decisions/, written once and never
+# rewritten: its frontmatter block is the record and its body the rationale.
+# A decision is changed or reversed only by a new record whose `supersedes`
+# names the old one, so the history stays reviewable in PRs. `supersedes` is
+# a list: after a merge, two branches may each have recorded an answer on the
+# same topic, and one new record replaces both.
+#
+# The ID is content-addressed (decision_id): the same decision recorded twice,
+# on another day, branch or machine, or by another person, gets the same ID,
+# so a re-run or a re-import is a no-op. When and by whom it was recorded is
+# kept in the record but not hashed.
+
+DECISION_DIR = "decisions"
+FINDING_KINDS = ("false-positive", "mitigated-elsewhere", "risk-acceptance")
+DECISION_KINDS = ("capability-lock",) + FINDING_KINDS + ("gate-waiver",)
+LOCK_SUBJECT = "l1-capabilities"
+DECISION_ID = re.compile(r"^DEC-[0-9a-f]{8}$")
+FINDING_ID = re.compile(r"^[A-Z][A-Z0-9]*(-[A-Za-z0-9]+)+$")
+CAPABILITY_ID = re.compile(r"^BC-[0-9]{3}$")
+DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+# Only BLOCK and WARN lines can be waived: PASS needs no waiver and
+# NOT-ASSESSED has no finding to waive.
+WAIVABLE_LINE = re.compile(r"^BROWNKIT-GATE v1 (BC-[0-9]{3}) (BLOCK|WARN) \S")
+
+_ID_FIELDS = ("kind", "subject", "capabilities", "findings", "verdict_line", "locked",
+              "rationale", "supersedes", "expires")
+
+
+def normalize_rationale(text: str) -> str:
+    """LF endings, no trailing spaces on a line, no blank lines at either end.
+    Applied before hashing and writing, so an editor's whitespace habits
+    never make one decision look like two."""
+    lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    return "\n".join(lines).strip("\n")
+
+
+def decision_id(record: dict) -> str:
+    """DEC- + 8 hex of sha256 over the substance of a decision (_ID_FIELDS).
+    Lists are sorted, absent lists are [], absent scalars are null."""
+    canon = {
+        "kind": record["kind"],
+        "subject": record["subject"],
+        "capabilities": sorted(record.get("capabilities") or []),
+        "findings": sorted(record.get("findings") or []),
+        "verdict_line": record.get("verdict_line"),
+        "locked": sorted(record["locked"]) if record.get("locked") else None,
+        "rationale": normalize_rationale(record["rationale"]),
+        "supersedes": sorted(record.get("supersedes") or []),
+        "expires": record.get("expires"),
+    }
+    data = json.dumps(canon, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return "DEC-" + hashlib.sha256(data).hexdigest()[:8]
+
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:40].strip("-") or "x"
+
+
+def decision_path(record: dict) -> str:
+    """decisions/YYYY-MM-DD-<kind>-<subject>-<8 hex>.md. The date is only for
+    reading the folder in order; the ID is what identifies the record."""
+    return (f"{DECISION_DIR}/{record['created'][:10]}-{record['kind']}-{_slug(record['subject'])}-"
+            f"{record['id'][4:]}.md")
+
+
+def render_decision(record: dict, version: str, produced_by: str) -> str:
+    meta = {
+        "id": record["id"], "phase": DECISION_PHASE, "produced_by": produced_by,
+        "brownkit_version": version, "created": record["created"],
+        "source_commit": record.get("source_commit"), "source_dirty": record.get("source_dirty"),
+        "capabilities": sorted(record.get("capabilities") or []) or None,
+        "kind": record["kind"], "subject": record["subject"],
+        "findings": sorted(record.get("findings") or []) or None,
+        "verdict_line": record.get("verdict_line"),
+        "locked": sorted(record["locked"]) if record.get("locked") else None,
+        "decided_by": record["decided_by"], "supersedes": sorted(record.get("supersedes") or []) or None,
+        "expires": record.get("expires"), "origin": record.get("origin"),
+    }
+    block = emit_frontmatter({k: v for k, v in meta.items() if v is not None})
+    heading = f"# {record['id']}: {record['kind']} {record['subject']}"
+    return f"{block}\n{heading}\n\n{normalize_rationale(record['rationale'])}\n"
+
+
+def parse_decision(text: str) -> dict:
+    """The record in a decision file. Raises ValueError when it isn't one.
+    `intact` is False when the content no longer matches its ID (the file
+    was edited by hand)."""
+    meta, body, err = parse_frontmatter(text)
+    if meta is None:
+        raise ValueError(err or "no frontmatter block")
+    if meta.get("phase") != DECISION_PHASE or meta.get("kind") not in DECISION_KINDS:
+        raise ValueError("not a decision record")
+    rid = meta.get("id")
+    if not isinstance(rid, str) or not DECISION_ID.match(rid):
+        raise ValueError(f"bad decision id: {rid!r}")
+    for key in ("subject", "decided_by", "created"):
+        if not isinstance(meta.get(key), str) or not meta[key]:
+            raise ValueError(f"missing {key}")
+    body = body.replace("\r\n", "\n").lstrip("\n")
+    heading, _, rationale = body.partition("\n")
+    if not heading.startswith(f"# {rid}"):
+        raise ValueError("body doesn't start with the decision heading")
+    record = {k: v for k, v in meta.items() if k not in ("phase", "produced_by", "brownkit_version")}
+    record["rationale"] = normalize_rationale(rationale)
+    for key in ("capabilities", "findings", "locked", "supersedes"):
+        if key in record and not isinstance(record[key], list):
+            raise ValueError(f"{key} is not a list")
+    for key in ("expires", "verdict_line", "origin"):
+        if key in record and not isinstance(record[key], str):
+            raise ValueError(f"{key} is not a string")
+    record["intact"] = decision_id(record) == rid
+    return record
+
+
+def read_decisions(evidence_dir: str):
+    """(records, problems). Every decisions/*.md, sorted by (created, id).
+    A file that can't be read as a decision is a problem, not an error."""
+    folder = os.path.join(evidence_dir, DECISION_DIR)
+    records, problems = [], []
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return [], []
+    for name in names:
+        if not name.endswith(".md") or name.startswith("."):
+            continue
+        rel = f"{DECISION_DIR}/{name}"
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                record = parse_decision(fh.read())
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            problems.append({"path": rel, "problem": str(exc)})
+            continue
+        record["path"] = rel
+        if not record["intact"]:
+            problems.append({"path": rel, "problem": "content doesn't match its ID (edited by hand?)"})
+        records.append(record)
+    records.sort(key=lambda r: (r["created"], r["id"]))
+    return records, problems
+
+
+def decision_states(records: list, today: str) -> dict:
+    """{id: (state, superseded_by)}. A decision is `superseded` once any
+    record names it in `supersedes`, else `expired` after its `expires`
+    day (`today` is YYYY-MM-DD), else `active`."""
+    by = {}
+    for r in records:
+        for old in r.get("supersedes") or []:
+            by.setdefault(old, []).append(r["id"])
+    out = {}
+    for r in records:
+        if r["id"] in by:
+            out[r["id"]] = ("superseded", sorted(by[r["id"]]))
+        elif r.get("expires") and r["expires"] < today:
+            out[r["id"]] = ("expired", [])
+        else:
+            out[r["id"]] = ("active", [])
+    return out
+
+
+def _topic(record: dict):
+    """What two decisions must share to contradict each other: the finding
+    for the three finding kinds (a finding is either a false positive,
+    mitigated elsewhere or an accepted risk), the capability and exact gate
+    line for a waiver, and the single L1 set for a lock."""
+    kind = record["kind"]
+    if kind in FINDING_KINDS:
+        return ("finding", record["subject"])
+    if kind == "gate-waiver":
+        return ("waiver", record["subject"], record.get("verdict_line"))
+    return ("lock",)
+
+
+def conflicts(record: dict, records: list, states: dict) -> list:
+    """Active decisions on the same topic with a different ID. Recording
+    `record` without superseding them would leave two answers in force."""
+    topic = _topic(record)
+    return [r for r in records if r["id"] != record["id"] and _topic(r) == topic
+            and states.get(r["id"], ("active",))[0] == "active"]
+
+
+def _overlap(earlier: dict, later: dict) -> bool:
+    """True when `earlier` was still in force on the day `later` was
+    recorded, the same rule `conflicts` applies when a record is written.
+    Needs no clock, so generated views can use it."""
+    return not (earlier.get("expires") and earlier["expires"] < later["created"][:10])
+
+
+def conflict_groups(records: list, states: dict = None) -> list:
+    """Topics with two or more decisions in force at once: a sorted list of
+    sorted ID lists. Recording never creates one (`conflicts` refuses), but
+    merging two branches that each recorded an answer does. Only records
+    not superseded are considered; with `states`, only active ones (so an
+    expired decision no longer clashes)."""
+    replaced = {old for r in records for old in r.get("supersedes") or []}
+    by_topic = {}
+    for r in sorted(records, key=lambda x: (x["created"], x["id"])):
+        if r["id"] in replaced or (states is not None and states.get(r["id"], ("active",))[0] != "active"):
+            continue
+        by_topic.setdefault(_topic(r), []).append(r)
+    groups = []
+    for group in by_topic.values():
+        ids = set()
+        for i, a in enumerate(group):
+            for b in group[i + 1:]:
+                if _overlap(a, b):
+                    ids |= {a["id"], b["id"]}
+        if len(ids) > 1:
+            groups.append(sorted(ids))
+    return sorted(groups)
+
+
+def write_decision(evidence_dir: str, record: dict, version: str, produced_by: str) -> str:
+    """Create the record's file (exclusive create: an existing file is never
+    replaced) and return its path relative to the evidence dir."""
+    rel = decision_path(record)
+    full = os.path.join(evidence_dir, *rel.split("/"))
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, "x", encoding="utf-8", newline="\n") as fh:
+        fh.write(render_decision(record, version, produced_by))
+    return rel

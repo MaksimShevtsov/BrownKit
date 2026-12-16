@@ -169,15 +169,16 @@ class Log(unittest.TestCase):
         self.assertIn("1 line(s) in `log.jsonl` could not be read", (self.ev / "log.md").read_text())
 
     def test_lines_match_the_schema(self):
-        schema = json.loads((ROOT / "docs/schemas/log-entry.schema.json").read_text())
+        full = json.loads((ROOT / "docs/schemas/log-entry.schema.json").read_text())
+        schema, defs = full["$defs"]["run"], full["$defs"]
         self.index(T1)
         self.put({"discovery/coverage.md": "# Cov\n"})
         self.index(T2, "discover")
         for entry in self.lines():
             self.assertEqual(set(entry), set(schema["required"]))
             self.assertIn(entry["command"], schema["properties"]["command"]["enum"])
-            self.assertRegex(entry["ts"], schema["properties"]["ts"]["pattern"])
-            self.assertRegex(entry["source_commit"], schema["properties"]["source_commit"]["pattern"])
+            self.assertRegex(entry["ts"], defs["ts"]["pattern"])
+            self.assertRegex(entry["source_commit"], defs["commit"]["pattern"])
             self.assertIsInstance(entry["source_dirty"], (bool, type(None)))
             self.assertIsInstance(entry["baseline"], bool)
             for key in ("changed", "counts", "problems"):
