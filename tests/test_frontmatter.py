@@ -190,12 +190,17 @@ class Parser(unittest.TestCase):
 
 class GateAndValidatorUnchanged(unittest.TestCase):
     """A BrownKit block must never look like an L1 header (`BC-NNN:` at the
-    start of a line) or add Security/QA Context or BC references."""
+    start of a line, optionally as a `#` heading: the rule gate_verdict and
+    evidence_lib share) or add Security/QA Context or BC references."""
+
+    def test_gate_and_index_share_the_l1_header_rule(self):
+        self.assertIs(gv._L1_HEADER, el.BC_L1)
 
     def test_frontmatter_never_has_bc_key_lines(self):
         for a in stamp_eligible():
             block = el.emit_frontmatter(meta_for(a, capabilities=["BC-001", "BC-007"]))
-            self.assertIsNone(gv._L1_HEADER.search(block), a.pattern)
+            self.assertIsNone(el.BC_L1.search(block), a.pattern)
+            self.assertFalse([l for l in block.splitlines() if l.lstrip().startswith("#")], a.pattern)
             self.assertNotIn("Security Context", block)
             self.assertNotIn("QA Context", block)
 

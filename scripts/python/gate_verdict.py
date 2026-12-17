@@ -21,9 +21,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import evidence_lib as el  # noqa: E402
 
 BC_ID = re.compile(r"^BC-\d{3}$")
 
@@ -109,7 +114,11 @@ def split_vulnerabilities(catalog, cap):
     return confirmed, probable, reviewed
 
 
-_L1_HEADER = re.compile(r"^BC-\d{3}:.+$", re.MULTILINE)
+# The L1 header rule is shared with evidence_lib.l1_capabilities, so the
+# gate finds a capability exactly where the index and capabilities.md do:
+# `BC-001: Name` at the start of a line, optionally as a markdown heading
+# (`### BC-001: Name`). L2 lines (`BC-001-01: ...`) never match.
+_L1_HEADER = el.BC_L1
 _CRITICALITY = re.compile(r"^\s*Criticality:\s*(low|medium|high)\b",
                           re.IGNORECASE | re.MULTILINE)
 
@@ -117,20 +126,20 @@ _CRITICALITY = re.compile(r"^\s*Criticality:\s*(low|medium|high)\b",
 def criticality_of(evidence: Path, cap: str):
     """Criticality from the BC's Security Context block in domain-model.md
     (rendering template: discover.md D7), or None when the file, the
-    section, or the field is absent. L2 headers are indented and carry a
-    `-NN` suffix, so the `^BC-\\d{3}:` anchor matches L1 sections only."""
+    section, or the field is absent. The section runs from the BC's L1
+    header to the next L1 header (see _L1_HEADER)."""
     domain_model = evidence / "discovery/domain-model.md"
     if not domain_model.exists():
         return None
     text = domain_model.read_text(encoding="utf-8", errors="ignore")
     start = None
     for header in _L1_HEADER.finditer(text):
-        if text.startswith(cap + ":", header.start()):
+        if header.group(1) == cap:
             start = header.start()
             break
     if start is None:
         return None
-    nxt = _L1_HEADER.search(text, start + 1)
+    nxt = _L1_HEADER.search(text, header.end())
     section = text[start: nxt.start() if nxt else len(text)]
     match = _CRITICALITY.search(section)
     return match.group(1).lower() if match else None

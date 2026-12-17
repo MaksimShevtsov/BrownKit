@@ -335,7 +335,8 @@ Output: `evidence/qa/qa-context.json` (machine-readable, keyed by BC id).
 # D7 — Domain Model Generation
 
 Produce `evidence/discovery/domain-model.md` — consolidated, self-contained.
-Use `templates/domain-model.md` as the skeleton. For each L1:
+Use `templates/domain-model.md` as the skeleton. For each L1 (write the
+header as a plain `BC-NNN: Name` line, as below, not a markdown heading):
 
 ```
 BC-{NNN}: {Capability Name}                           {L2 count} L2s

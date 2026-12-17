@@ -88,9 +88,10 @@ def build(**overrides):
         }],
     })
     write_json(TMP / "qa/qa-gaps.json", overrides.get("qa_gaps", {"gaps": []}))
-    (TMP / "discovery/domain-model.md").write_text(
-        DOMAIN_MODEL.format(criticality=overrides.get("criticality", "medium")),
-        encoding="utf-8")
+    model = DOMAIN_MODEL.format(criticality=overrides.get("criticality", "medium"))
+    if "l1_prefix" in overrides:  # e.g. "### ": L1 lines written as headings
+        model = re.sub(r"^(BC-\d{3}:)", overrides["l1_prefix"] + r"\1", model, flags=re.MULTILINE)
+    (TMP / "discovery/domain-model.md").write_text(model, encoding="utf-8")
     return TMP
 
 
@@ -130,6 +131,29 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(gv.criticality_of(evidence, "BC-007"), "medium")
         self.assertEqual(gv.criticality_of(evidence, "BC-008"), "low")
         self.assertIsNone(gv.criticality_of(evidence, "BC-999"))
+
+    def test_l1_headers_written_as_markdown_headings(self):
+        # An agent may render the D7 template's `BC-007: Name` line as a
+        # heading; the gate must still find the capability's section.
+        for prefix in ("# ", "## ", "### ", "###### ", "   "):
+            with self.subTest(prefix=prefix):
+                evidence = build(l1_prefix=prefix, criticality="high")
+                self.assertEqual(gv.criticality_of(evidence, "BC-007"), "high")
+                self.assertEqual(gv.criticality_of(evidence, "BC-008"), "low")
+
+    def test_l2_lines_are_not_l1_headers(self):
+        for line in ("BC-007-01: Create", "  BC-007-01: Create", "### BC-007-01: Create",
+                     "####### BC-007: too deep", "    BC-007: code block"):
+            with self.subTest(line=line):
+                self.assertIsNone(gv._L1_HEADER.search(line))
+        # an L2 line inside the section doesn't end it before Security Context
+        evidence = build(criticality="high")
+        model = (evidence / "discovery/domain-model.md").read_text(encoding="utf-8")
+        model = model.replace("Processes domestic payment flows.\n",
+                              "Processes domestic payment flows.\n\nL2 Operations:\n"
+                              "  BC-007-01: Create\n### BC-007-02: Settle\n")
+        (evidence / "discovery/domain-model.md").write_text(model, encoding="utf-8")
+        self.assertEqual(gv.criticality_of(evidence, "BC-007"), "high")
 
     def test_control_gaps_scoped_by_l2(self):
         controls = [
@@ -220,6 +244,15 @@ class VerdictMatrixTests(unittest.TestCase):
             with self.subTest(trigger=name):
                 payload = gv.evaluate(build(**overrides), "BC-007", None)
                 self.assertEqual(payload["verdict"], "BLOCK")
+
+    def test_heading_l1_lets_the_high_criticality_block_fire(self):
+        # Before the shared header rule, `### BC-007:` gave criticality=unknown
+        # and this BLOCK could never fire (it downgraded to WARN).
+        payload = gv.evaluate(build(l1_prefix="### ", criticality="high", qa_gaps={"gaps": [
+            {"capability": "BC-007", "l2": "BC-007-03", "severity": "blocked", "finding": "no DI seam"}]}),
+            "BC-007", None)
+        self.assertEqual(payload["verdict"], "BLOCK")
+        self.assertIn("criticality=high", payload["verdict_line"])
 
     def test_each_warn_trigger(self):
         cases = {

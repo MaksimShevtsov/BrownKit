@@ -351,7 +351,7 @@ class Stamping(Project):
         for path in self.ev.rglob("*.md"):
             _, block, _ = el.split_frontmatter(path.read_text(encoding="utf-8", errors="replace"))
             if block is not None:
-                self.assertIsNone(gv._L1_HEADER.search(block), path)
+                self.assertIsNone(el.BC_L1.search(block), path)
 
 
 class Navigation(Project):

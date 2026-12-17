@@ -110,6 +110,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   report.
 
 ### Fixed
+- `/gate` found a capability's section in `domain-model.md` only when its
+  header was a plain `BC-NNN: Name` line. A header written as a markdown
+  heading (`### BC-001: Payments`) gave `criticality=unknown`, so the rule
+  that blocks a high-criticality capability with blocked testability could
+  never fire. The gate now uses the same L1 header rule as the evidence
+  index (an optional `#`–`######` heading marker; `BC-NNN-NN:` L2 lines never
+  match). **Verdicts on existing evidence may tighten from WARN to BLOCK**
+  where such headings were used. `/discover` D7 now asks for plain
+  `BC-NNN: Name` lines.
 - A `.gitattributes` keeps the bash shims at LF line endings. Without it, a
   project that commits `.specify/` and is cloned with
   `core.autocrlf=true` got CRLF shims, whose `bash\r` shebang fails.

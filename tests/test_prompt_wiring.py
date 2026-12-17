@@ -151,6 +151,13 @@ class PromptWiring(unittest.TestCase):
         self.assertIn("evidence/scaffold/run-manifest.json", scaffold)
         self.assertIn("written", scaffold)
 
+    def test_d7_asks_for_plain_l1_lines(self):
+        # The gate accepts heading-style L1 lines too, but plain
+        # `BC-NNN: Name` lines are what the template shows and what every
+        # reader of domain-model.md has always expected.
+        d7 = flat(section(COMMANDS["discover"], "# D7"))
+        self.assertIn("plain `BC-NNN: Name` line", d7)
+
     def test_finish_links_index_and_fills_navigation(self):
         text = re.sub(r"\s+", " ", COMMANDS["finish"])
         self.assertIn("links to `INDEX.md`", text)
