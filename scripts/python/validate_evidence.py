@@ -4,8 +4,8 @@
 Verifies what can be verified without LLM judgment: artifact presence, JSON
 well-formedness, BC-NNN reference integrity, driver-count bounds, file
 existence in handoff bundles, a confidence on every threat and testability
-finding, no secret value in the evidence. Items that require interpretation (e.g., "are
-drivers specific and non-generic?") are reported as `needs-review`.
+finding, and no secret value in the evidence. Items that require interpretation
+(e.g., "are drivers specific and non-generic?") are reported as `needs-review`.
 
 The output also carries `advisories[]`: warnings that never change a
 criterion or the exit code. `freshness` advisories name each area whose

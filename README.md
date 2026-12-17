@@ -48,7 +48,7 @@ continues. The verdict itself is always computed by the
 ## Install
 
 ```bash
-specify extension add brownkit --from https://github.com/MaksimShevtsov/BrownKit/archive/refs/tags/v1.3.0.zip
+specify extension add brownkit --from https://github.com/MaksimShevtsov/BrownKit/archive/refs/tags/v1.3.1.zip
 ```
 
 Because `--from` installs from a URL rather than a catalog, `specify extension add` asks `Continue? [y/N]` — answer `y` to proceed.
@@ -83,7 +83,7 @@ The `specify extension update` command does not support external URLs, so updati
 specify extension remove brownkit && specify extension add brownkit --from https://github.com/MaksimShevtsov/BrownKit/archive/refs/tags/v<NEW_VERSION>.zip
 ```
 
-Replace `<NEW_VERSION>` with the target version (e.g. `v1.3.0`). Check [`CHANGELOG.md`](CHANGELOG.md) for what changed between versions before updating.
+Replace `<NEW_VERSION>` with the target version (e.g. `v1.3.1`). Check [`CHANGELOG.md`](CHANGELOG.md) for what changed between versions before updating.
 
 ## Configure
 
