@@ -105,6 +105,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   report.
 
 ### Fixed
+- The PowerShell shims called only `python3`, which on Windows is often
+  missing or a Microsoft Store stub, and half of them used a three-argument
+  `Join-Path` that Windows PowerShell 5.1 rejects. Every shim now tries
+  `python3`, then `py -3`, then `python`, keeps the first that reports
+  Python 3.9 or later, and otherwise exits 127 with a message naming what
+  it tried.
 - `/init`, `/scan` and `/finish` called their helper scripts at
   `./.specify/scripts/…`, and `/init`'s `detect-stack` placeholder at
   `../../scripts/…`. Both point at spec-kit's own scripts folder, where

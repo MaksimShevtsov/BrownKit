@@ -48,6 +48,25 @@ class ShimParity(unittest.TestCase):
         for shim in list((SCRIPTS / "bash").glob("*.sh")) + list((SCRIPTS / "powershell").glob("*.ps1")):
             self.assertIn(shim.stem.replace("-", "_"), stems, f"{shim.name} has no Python script")
 
+    def test_powershell_shims_find_python_the_same_way(self):
+        # Not run under PowerShell here: these check the text. The shims are
+        # identical apart from the script name, try python3, then the
+        # Windows launcher `py -3`, then python, each with a version check
+        # (Microsoft Store stubs run nothing), and fail with a clear message.
+        # Nested Join-Path keeps them working on Windows PowerShell 5.1.
+        bodies = set()
+        for ps in sorted((SCRIPTS / "powershell").glob("*.ps1")):
+            text = ps.read_text(encoding="utf-8")
+            text.encode("ascii")
+            bodies.add(text.replace(ps.stem.replace("-", "_") + ".py", "X.py"))
+            order = [text.index(c) for c in ("@('python3')", "@('py', '-3')", "@('python')")]
+            self.assertEqual(order, sorted(order), ps.name)
+            self.assertIn("sys.version_info >= (3, 9)", text, ps.name)
+            self.assertIn("exit 127", text, ps.name)
+            self.assertIn("Python 3.9 or later", text, ps.name)
+            self.assertNotRegex(text, r"Join-Path \$PSScriptRoot '\.\.' '", ps.name)
+        self.assertEqual(len(bodies), 1)
+
     @unittest.skipIf(os.name == "nt", "POSIX file modes")
     def test_bash_shims_are_executable(self):
         for sh in (SCRIPTS / "bash").glob("*.sh"):

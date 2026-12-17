@@ -5,9 +5,12 @@ coverage percentages, git churn numbers, and acceptance verdicts come from
 parsers — not from a model guessing.
 
 - **Real logic** lives in `python/*.py` (stdlib only — Python ≥ 3.9).
-- **Wrappers** in `bash/*.sh` and `powershell/*.ps1` are thin shims that
-  `exec python3 <...>.py "$@"`. Commands reference one or the other per
-  spec-kit's `scripts: { sh, ps }` convention.
+- **Wrappers** in `bash/*.sh` and `powershell/*.ps1` are thin shims. The
+  bash ones `exec python3 <...>.py "$@"`. The PowerShell ones try
+  `python3`, then the Windows launcher `py -3`, then `python`, keep the
+  first that reports Python 3.9 or later, and exit 127 with a message when
+  none does. Commands reference one or the other per spec-kit's
+  `scripts: { sh, ps }` convention.
 
 All scripts emit **JSON on stdout**. All of them except `evidence-index`
 and `evidence-decision` write **nothing** to disk, so they compose cleanly
