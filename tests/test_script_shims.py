@@ -67,6 +67,14 @@ class ShimParity(unittest.TestCase):
             self.assertNotRegex(text, r"Join-Path \$PSScriptRoot '\.\.' '", ps.name)
         self.assertEqual(len(bodies), 1)
 
+    def test_bash_shims_keep_lf_endings(self):
+        # With CRLF the shebang reads `bash\r`. The repo's .gitattributes is
+        # installed with the extension, so it covers the installed shims too.
+        lines = (ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
+        self.assertIn("*.sh text eol=lf", lines)
+        for sh in (SCRIPTS / "bash").glob("*.sh"):
+            self.assertNotIn(b"\r", sh.read_bytes(), sh.name)
+
     @unittest.skipIf(os.name == "nt", "POSIX file modes")
     def test_bash_shims_are_executable(self):
         for sh in (SCRIPTS / "bash").glob("*.sh"):

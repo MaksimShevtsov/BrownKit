@@ -105,6 +105,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   report.
 
 ### Fixed
+- A `.gitattributes` keeps the bash shims at LF line endings. Without it, a
+  project that commits `.specify/` and is cloned with
+  `core.autocrlf=true` got CRLF shims, whose `bash\r` shebang fails.
+  spec-kit installs the file with the extension, so it covers the
+  installed shims.
 - The PowerShell shims called only `python3`, which on Windows is often
   missing or a Microsoft Store stub, and half of them used a three-argument
   `Join-Path` that Windows PowerShell 5.1 rejects. Every shim now tries
