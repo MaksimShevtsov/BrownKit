@@ -132,6 +132,13 @@ Per vulnerability:
 
 Output: `evidence/security/vulnerabilities/catalog.json`.
 
+**Secret values never enter the catalog.** For a hard-coded credential,
+never quote a secret value; record only its location (`file:line`) and
+type (the pattern name). `location`, `title` and `exploit_path` say *where*
+and *what kind*, never the value. After writing the catalog, run `scripts/bash/find-secrets.sh --mask
+evidence/security/vulnerabilities/catalog.json` (PowerShell:
+`scripts/powershell/find-secrets.ps1`).
+
 For SS2 dependency vulnerabilities, if CVE lookup was `not-collected` in
 `/scan`, attempt enrichment now if a source is available (MCP tool, offline
 DB). If still unavailable, record each outdated / EOL dependency as a

@@ -4,6 +4,31 @@ All notable changes to BrownKit are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- Versions before 1.3.1 could write secret values into the evidence folder.
+  `find-secrets` masked only long tokens, and only after their first
+  character, so short passwords, the password in a `user:pass@host` URL and
+  the first character of a key reached `security/signals/ss1-static.json`
+  and `security/security-signals.json`. An agent could also copy a value
+  into `security/vulnerabilities/catalog.json` or any other evidence file.
+  Now:
+  - `find-secrets` replaces every value it finds with `<REDACTED:pattern>`.
+  - `/scan` and `/assess` mask their security outputs after writing them.
+  - `/report`, `/generate` and `/finish` never quote a value.
+  - Acceptance criterion 14 fails when any file under the evidence folder
+    holds one.
+  - `evidence-index` warns with `file:line` after every command.
+
+  To check an existing evidence folder, run
+  `scripts/bash/find-secrets.sh --check evidence` (PowerShell:
+  `scripts/powershell/find-secrets.ps1`). It lists the file, line and
+  pattern of each value without printing it. To mask them in place, run
+  `scripts/bash/find-secrets.sh --mask evidence`. If an evidence folder
+  with a secret value was committed, pushed or shared, masking doesn't undo
+  that: rotate the secret.
+
 ## [1.3.0] - 2026-12-17
 
 ### Added

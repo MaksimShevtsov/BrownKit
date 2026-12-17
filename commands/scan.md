@@ -236,11 +236,23 @@ scripts/bash/find-secrets.sh --root ./
 ```
 
 Returns JSON findings with `file`, `line`, `pattern`, `confidence` (HIGH /
-MEDIUM / LOW), and a **redacted** snippet. Merge into `ss1-static.json`
-under category `credential-storage`.
+MEDIUM / LOW), and a **masked** snippet: the value is already replaced by
+`<REDACTED:pattern>`. Merge into `ss1-static.json` under category
+`credential-storage`, copying the snippet as given.
 
 Scan the remaining categories (auth/authz, TLS, input validation) manually.
 For each match, record file + line + pattern name + confidence.
+
+**Secret values never enter evidence.** When you read a credential in code,
+never quote a secret value; record only its location (`file:line`) and
+type (the pattern name). Never paste the line that holds it. After writing `ss1-static.json` and `security-signals.json`, run
+
+```bash
+scripts/bash/find-secrets.sh --mask evidence/security/signals/ss1-static.json evidence/security/security-signals.json
+```
+
+(PowerShell: `scripts/powershell/find-secrets.ps1`). It masks any value
+that slipped through and changes nothing otherwise.
 
 - **AuthN/AuthZ**: Spring Security configs, `[Authorize]` attributes, Passport
   middleware, custom JWT validators, session handling, role checks.

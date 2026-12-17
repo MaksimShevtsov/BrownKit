@@ -26,6 +26,10 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import find_secrets  # noqa: E402
+
 BC_ID = re.compile(r"\bBC-\d{3}(?:-\d{2})?\b")
 
 
@@ -271,11 +275,31 @@ def check(evidence: Path) -> list[dict]:
             resolved = (md.parent / target).resolve()
             if not resolved.exists():
                 broken.append(f"{md.name} -> {target}")
+    # Preserved evidence is committed and handed to other teams, so it must
+    # hold the location and type of a secret, never its value. Every text
+    # file counts: an agent can copy a value into a report, a spec seed or a
+    # handoff bundle as easily as into the vulnerability catalog.
+    secrets = _secret_hits(evidence)
+    detail = f"{len(broken)} broken link(s)" + (f": {broken[:5]}..." if broken else "")
+    if secrets:
+        detail += (f"; {len(secrets)} secret value(s): {', '.join(secrets[:10])}"
+                   + (" ..." if len(secrets) > 10 else "")
+                   + " (mask with find-secrets --mask)")
     add(14, "Evidence preserved with cross-references",
-        "pass" if not broken else "fail",
-        f"{len(broken)} broken link(s)" + (f": {broken[:5]}..." if broken else ""))
+        "pass" if not broken and not secrets else "fail", detail)
 
     return results
+
+
+def _secret_hits(evidence: Path) -> list[str]:
+    """`path:line (pattern)` for every secret value under the evidence dir,
+    paths relative to it; never the value."""
+    hits = find_secrets.check_paths([str(evidence)])["hits"]
+    out = []
+    for h in hits:
+        rel = Path(h["file"]).relative_to(evidence).as_posix()
+        out.append(f"{rel}:{h['line']} ({h['pattern']})")
+    return out
 
 
 def advisories(evidence: Path) -> list:

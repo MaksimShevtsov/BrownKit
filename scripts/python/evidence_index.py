@@ -18,6 +18,9 @@ It writes only under the evidence dir:
   re-rendered from it;
 - with `--command discover`, a `capability-lock` decision record in
   `decisions/` when the locked L1 set differs from the latest lock;
+- a warning per secret value found in any file under the evidence dir
+  (`path:line (pattern)`, never the value). The check is read-only: masking
+  is `find-secrets --mask`, run by the command or by hand;
 - with `--command finish`, the `navigation` key of `manifest.json`, which
   /finish writes: every other key is kept, and the file is rewritten only
   when that value changes. Apart from that key and the BrownKit blocks
@@ -55,6 +58,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import evidence_freshness as ef  # noqa: E402
 import evidence_lib as el  # noqa: E402
 import evidence_tree as et  # noqa: E402
+import find_secrets as fs  # noqa: E402
 import gate_verdict as gv  # noqa: E402
 
 COMMANDS = el.PHASES + ("adopt",)
@@ -761,6 +765,27 @@ def _stamp_meta(path, a, entry, version, body_text):
     return {k: v for k, v in meta.items() if v is not None and v != []}
 
 
+SECRET_WARNINGS_CAP = 20
+
+
+def secret_warnings(ev) -> list:
+    """One warning per secret value under the evidence dir, by location and
+    pattern only. Every writing command ends with evidence-index, so a value
+    an agent copied into any file (a report, a spec seed, a handoff bundle)
+    is named right after the command that wrote it. Read-only: this never
+    masks; it says how to."""
+    hits = fs.check_paths([ev])["hits"]
+    out = []
+    for h in hits[:SECRET_WARNINGS_CAP]:
+        rel = posixpath.relpath(h["file"], ev.replace(os.sep, "/"))
+        out.append(f"secret value in {rel}:{h['line']} ({h['pattern']}); "
+                   f"mask it with find-secrets --mask {h['file']}")
+    if len(hits) > SECRET_WARNINGS_CAP:
+        out.append(f"{len(hits) - SECRET_WARNINGS_CAP} more secret value(s); "
+                   f"list them with find-secrets --check {ev}")
+    return out
+
+
 def run(ev, command, now, codebase_arg=None) -> dict:
     version = el.extension_version()
     codebase, configured_dir, root = el.context_paths(ev, codebase_arg)
@@ -934,6 +959,8 @@ def run(ev, command, now, codebase_arg=None) -> dict:
         with open(gitattributes, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(GITATTRIBUTES)
         summary["navigation"]["written"].append(".gitattributes")
+
+    summary["warnings"] += secret_warnings(ev)
 
     # Run log, last: a run that fails before this point leaves no line, so the
     # next run diffs against the same index.json and logs the changes once.

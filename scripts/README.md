@@ -106,7 +106,7 @@ make it read as fresh; re-run its command to re-derive it.
 | `detect-stack` | `/init` | Read-only stack detection: languages, manifests, CI, frontend, DB dep, coverage-report candidates, adaptation hints, plus ranked tool / path / stack candidates for `/init` to resolve. |
 | `list-manifests` | `/scan` (SS2) | Enumerate every dependency manifest with size + sha1. |
 | `parse-coverage` | `/scan` (QS2) | JaCoCo / Cobertura (incl. coverlet) / Istanbul / Go cover → uniform per-package JSON. |
-| `find-secrets` | `/scan` (SS1) | Regex scan for hard-coded credentials; emits redacted snippets with HIGH/MEDIUM/LOW confidence. |
+| `find-secrets` | `/scan` (SS1); `/scan`, `/assess` (`--mask`); `validate-evidence`, `evidence-index` (check) | Regex scan for hard-coded credentials with HIGH/MEDIUM/LOW confidence. Snippets show the location and pattern, never the value: every value is replaced by `<REDACTED:pattern>`. `--check PATH...` lists secret values in files already written (`file`, `line`, `pattern`; exit 1 on any hit); `--mask PATH...` replaces them in place (through a temp file, keeping the file mode), leaves clean files untouched, and lists files it won't rewrite (not valid UTF-8, or JSON that masking would break) under `errors`. |
 | `git-churn` | `/discover` (D6a) / `/assess` | Per-file commits over a window, normalized to repo median, tiered `high/medium/low`. |
 | `validate-evidence` | `/finish` | Mechanical portion of the 14-point acceptance check. |
 | `gate-verdict` | `/gate` (hook) | Deterministic `PASS / WARN / BLOCK / NOT-ASSESSED` verdict for one capability from the `/assess` evidence tree; emits the canonical `BROWNKIT-GATE v1` verdict line the hook quotes verbatim. |
@@ -123,6 +123,8 @@ scripts/bash/list-manifests.sh --root ./
 scripts/bash/parse-coverage.sh --report target/site/jacoco/jacoco.xml
 scripts/bash/parse-coverage.sh --report coverage/coverage-final.json --format istanbul
 scripts/bash/find-secrets.sh --root ./
+scripts/bash/find-secrets.sh --check evidence
+scripts/bash/find-secrets.sh --mask evidence
 scripts/bash/git-churn.sh --root ./ --months 6
 scripts/bash/validate-evidence.sh --evidence-dir evidence --strict
 scripts/bash/gate-verdict.sh --capability BC-007 --l2 BC-007-03,BC-007-05

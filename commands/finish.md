@@ -11,6 +11,8 @@ knows exactly what it owns, where it lives, and what its security and QA
 profile looks like.
 
 You do not generate new analysis. You verify, assemble, and hand off.
+In handoff bundles and every other file you write, never quote a secret
+value; record only its location (`file:line`) and type (the pattern name).
 
 # Inputs
 
@@ -75,7 +77,7 @@ record `pass | fail | n/a` with a reason.
 | 11 | Industry blueprint comparison complete. | `discovery/blueprint-comparison.md` (unless `--no-blueprint` was used at `/discover`) |
 | 12 | Domain model generated with full code traceability. | `discovery/domain-model.md` — every BC has code paths and source links |
 | 13 | All five reports generated; SDET report includes **Not-Collected Summary**. | `reports/stakeholder-report.md`, `architect-report.md`, `dev-report.md`, `sdet-report.md`, and `security-report.md` when `/assess` ran (not `reports/README.md`, which is an index); inspect SDET report for the mandatory section |
-| 14 | All evidence preserved with full cross-referencing. | source-link audit (see Part B) |
+| 14 | All evidence preserved with full cross-referencing, and no secret value anywhere in it. | source-link audit (see Part B); `find-secrets --check` over the evidence dir (any hit fails; mask with `--mask`) |
 
 For each failing item, list:
 - the specific artifact that is missing or malformed,
