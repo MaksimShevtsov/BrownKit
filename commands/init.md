@@ -1,8 +1,8 @@
 ---
 description: "Initialize the BrownKit brownfield pipeline: capture project / security / QA scope and create the evidence tree."
 scripts:
-  sh: ../../scripts/bash/detect-stack.sh
-  ps: ../../scripts/powershell/detect-stack.ps1
+  sh: scripts/bash/detect-stack.sh
+  ps: scripts/powershell/detect-stack.ps1
 ---
 
 # Role

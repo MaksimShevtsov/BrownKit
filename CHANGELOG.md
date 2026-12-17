@@ -105,6 +105,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   report.
 
 ### Fixed
+- `/init`, `/scan` and `/finish` called their helper scripts at
+  `./.specify/scripts/…`, and `/init`'s `detect-stack` placeholder at
+  `../../scripts/…`. Both point at spec-kit's own scripts folder, where
+  BrownKit's scripts are not installed. Every call now uses the
+  `scripts/bash/…` form, which spec-kit rewrites to the extension's
+  installed folder.
 - Artifact registry (`evidence_lib.py`) path lookup now accepts `\`
   separators, `./` and repeated `/`, and an `evidence/` (or configured
   evidence-dir) prefix. Handoff patterns use a `{team}` token that never

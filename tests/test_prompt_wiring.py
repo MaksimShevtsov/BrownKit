@@ -65,13 +65,14 @@ class PromptWiring(unittest.TestCase):
             self.assertIn("--area <name>", first, name)
 
     def test_one_script_prefix(self):
-        # Every call names the extension's scripts the same way, so one check
-        # on an installed copy covers them all. The frontmatter `scripts:`
-        # block is resolved by spec-kit relative to the command file.
+        # spec-kit rewrites `scripts/...` to the extension's installed folder
+        # (.specify/extensions/brownkit/scripts/...) when it renders a
+        # command, in the body and in the frontmatter `scripts:` block. A
+        # `./.specify/scripts/` or `../../scripts/` path is left as written and
+        # points at spec-kit's own scripts, where BrownKit's aren't.
         prefixes = set()
         for name, text in COMMANDS.items():
-            body = text.split("\n---\n", 1)[1] if text.startswith("---\n") else text
-            for m in re.finditer(r"(\S*)scripts/(?:bash|powershell|python)/", body):
+            for m in re.finditer(r"(\S*)scripts/(?:bash|powershell|python)/", text):
                 prefixes.add(m.group(1).lstrip("`(\"'"))
         self.assertEqual(prefixes, {""})
 
