@@ -71,7 +71,7 @@ record `pass | fail | n/a` with a reason.
 | 5 | Security risk scoring complete for all capabilities. | `security/risk-scores.json` covers every locked L1 |
 | 6 | QA risk scoring complete, or explicitly `unknown` with a reason. | `qa/qa-risk-scores.json` |
 | 7 | Unified composite risk score per capability with **1–3 drivers**. | `risk/unified-risk-map.json` — validate driver count and specificity |
-| 8 | All findings traceable to evidence with confidence levels. | spot-check vulnerabilities, threats, testability findings |
+| 8 | All findings traceable to evidence with confidence levels. | `validate-evidence` checks that every threat (`T-…`) and testability (`TB-…`) finding has `confidence` `HIGH`, `MEDIUM` or `LOW` (a missing or other value fails and is named); then spot-check that the evidence supports each level |
 | 9 | Cross-capability risks identified. | `security/cross-capability-risks.json` |
 | 10 | File-to-capability coverage ≥ target. Prefers `discovery/coverage-summary.json`, falling back to a labeled `File-to-capability coverage: N%` line; an honestly reported sub-target figure with documented orphans is `needs-review`, not a flat fail. | `discovery/coverage-summary.json` (fallback: `discovery/coverage.md`) |
 | 11 | Industry blueprint comparison complete. | `discovery/blueprint-comparison.md` (unless `--no-blueprint` was used at `/discover`) |

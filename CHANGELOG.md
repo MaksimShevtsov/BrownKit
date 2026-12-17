@@ -30,6 +30,29 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that: rotate the secret.
 
 ### Fixed
+- Acceptance criterion 8 ("findings traceable with confidence levels") was
+  only a suggested spot check, and threat and testability findings had no
+  confidence field, so an agent left it out and nothing noticed. Now:
+  - `docs/schemas/threats.schema.json` and
+    `testability-findings.schema.json` define both files and require
+    `confidence` (`HIGH`, `MEDIUM` or `LOW`) on every finding.
+  - `/assess` and `/scan` name the field, add it to their examples and
+    define the levels. `HIGH` needs executable code at the cited line (a
+    call, an assignment, a config value), never an import, a comment, a
+    docstring, or a string in a test fixture or an example. A finding based
+    on a comment, a docstring, a name or an example value is `LOW` at most.
+  - `/assess` shows the threat file layout (one entry per STRIDE category),
+    which its example left open.
+  - A `HIGH` threat requires at least one evidence entry with a source
+    file and a line; a signals `finding_id` alone is not enough.
+  - `validate-evidence` checks every finding, in any file layout, and fails
+    criterion 8 naming each one without a valid confidence. Threats are
+    found by a `T-` id or a `likelihood_hint`, so every threat `/gate`
+    weighs is checked. A `HIGH` threat that cites no source line gets a
+    `high-confidence-without-source` advisory; the criterion is unchanged.
+
+  **Evidence produced by 1.3.0 fails criterion 8** until `/assess` (threats)
+  and `/scan` (testability findings) are re-run.
 - The scan helpers read spec-kit's and BrownKit's own folders as project
   code. In a project with BrownKit installed, `detect-stack` found the
   Java/Maven sample repo under `.specify/extensions/brownkit/docs/examples/`,

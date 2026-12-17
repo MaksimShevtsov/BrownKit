@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://brownkit.dev/schemas/testability-findings.schema.json",
+  "title": "BrownKit testability findings",
+  "description": "evidence/qa/testability/testability-findings.json, written by /scan QS3: patterns that block or impede testing. Every finding carries a confidence (see docs/schemas/README.md). validate-evidence (criterion 8) also reads other layouts: it finds testability findings wherever they sit, by an id starting with `TB-`.",
+  "type": "object",
+  "required": ["findings"],
+  "properties": {
+    "source": {"type": "string"},
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}}
+  },
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "required": ["id", "severity", "pattern", "file", "line", "confidence"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^TB-[0-9]{3}$"},
+        "severity": {"enum": ["blocks", "impedes", "smell"]},
+        "pattern": {"type": "string", "description": "e.g. static-clock-access"},
+        "file": {"type": "string"},
+        "line": {"type": "integer", "minimum": 1},
+        "snippet": {"type": "string"},
+        "recommended_seam": {"type": "string"},
+        "confidence": {"$ref": "threats.schema.json#/$defs/confidence"}
+      }
+    }
+  }
+}

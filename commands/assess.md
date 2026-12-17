@@ -80,16 +80,41 @@ Per threat finding:
     { "file": "security-signals.json", "finding_id": "SEC-SS3-017" }
   ],
   "likelihood_hint": "medium",
-  "impact_hint": "high"
+  "impact_hint": "high",
+  "confidence": "HIGH"
 }
 ```
 
-Output: `evidence/security/threats/<BC-ID>.json` — one file per capability.
-When a category yields no threat, include an explicit entry:
+`confidence` is required on every finding (`HIGH`, `MEDIUM` or `LOW`,
+uppercase), and it rates the evidence you cite:
+
+- `HIGH` only when executable code at the cited line itself shows the
+  issue or the control: a call, an assignment, a config value. Never for
+  an import, a comment, a docstring, or a string in a test fixture or an
+  example. HIGH requires at least one evidence entry with a source file
+  and a line (`line` or `lines`); a signals `finding_id` alone is not
+  enough.
+- `MEDIUM` when a pattern in the code strongly suggests it but the full
+  path isn't shown (the call is there; where its input comes from isn't).
+- `LOW` when inferred, theoretical, or dependent on runtime configuration.
+  A finding based on a comment, a docstring, a name or an example value is
+  `LOW` at most.
+
+Output: `evidence/security/threats/<BC-ID>.json` — one file per capability,
+with one entry per STRIDE category, each holding its findings:
 
 ```json
-{ "category": "Spoofing", "findings": [], "rationale": "Capability only reachable from authenticated admin routes; no external spoofing surface." }
+{
+  "capability": "BC-007",
+  "categories": [
+    { "category": "Information Disclosure", "findings": [ { "id": "T-BC-007-001", "...": "..." } ] },
+    { "category": "Spoofing", "findings": [], "rationale": "Capability only reachable from authenticated admin routes; no external spoofing surface." }
+  ]
+}
 ```
+
+When a category yields no threat, its entry has `"findings": []` and a
+`rationale`, as above.
 
 Absence-with-rationale > omission.
 
@@ -428,7 +453,8 @@ without one are emitted cleanly for a human review pass.
 # Acceptance gates
 
 1. Every locked L1 has a STRIDE threat model file, with explicit rationale
-   for empty threat categories.
+   for empty threat categories, and every threat finding has a
+   `confidence` (`HIGH | MEDIUM | LOW`) that follows the rules in Phase 1.
 2. Every vulnerability has a `classification`, `location`, and at least one
    linked threat or remediation note.
 3. Every threat and vulnerability is mapped against the five control families

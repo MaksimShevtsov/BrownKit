@@ -3,14 +3,16 @@
 
 Verifies what can be verified without LLM judgment: artifact presence, JSON
 well-formedness, BC-NNN reference integrity, driver-count bounds, file
-existence in handoff bundles. Items that require interpretation (e.g., "are
+existence in handoff bundles, a confidence on every threat and testability
+finding, no secret value in the evidence. Items that require interpretation (e.g., "are
 drivers specific and non-generic?") are reported as `needs-review`.
 
 The output also carries `advisories[]`: warnings that never change a
 criterion or the exit code. `freshness` advisories name each area whose
 evidence is `stale` or `unknown` (see evidence_freshness); `gitattributes`
 advisories flag an evidence/.gitattributes without `eol=lf` or
-`log.jsonl merge=union`.
+`log.jsonl merge=union`; `high-confidence-without-source` names each HIGH
+threat whose evidence has no source `file` with a `line` or `lines`.
 
 Exit codes:
   0  — all mechanical checks pass or `needs-review`.
@@ -22,13 +24,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import evidence_lib as el  # noqa: E402
 import find_secrets  # noqa: E402
+import scan_scope  # noqa: E402
 
 BC_ID = re.compile(r"\bBC-\d{3}(?:-\d{2})?\b")
 
@@ -202,9 +207,10 @@ def check(evidence: Path) -> list[dict]:
     else:
         add(7, "Unified composite has 1-3 drivers per capability", "n/a", "unified-risk-map.json absent")
 
-    # Criterion 8: requires human review (specificity of evidence)
-    add(8, "Findings traceable with confidence levels", "needs-review",
-        "sample-check that findings include file/line + confidence")
+    # Criterion 8: every threat and testability finding has a confidence;
+    # whether the evidence supports that level stays a human review.
+    status, detail = _confidence_check(evidence)
+    add(8, "Findings traceable with confidence levels", status, detail)
 
     # Criterion 9: cross-capability file
     xcap = evidence / "security/cross-capability-risks.json"
@@ -291,6 +297,139 @@ def check(evidence: Path) -> list[dict]:
     return results
 
 
+CONFIDENCE = ("HIGH", "MEDIUM", "LOW")
+
+
+def _is_threat(node: dict) -> bool:
+    """A threat finding: an id starting with `T-`, or a `likelihood_hint`,
+    which is how gate-verdict finds threats. Both count, so every threat the
+    gate weighs is also checked here."""
+    fid = node.get("id")
+    return (isinstance(fid, str) and fid.startswith("T-")) or "likelihood_hint" in node
+
+
+def _is_testability(node: dict) -> bool:
+    fid = node.get("id")
+    return isinstance(fid, str) and fid.startswith("TB-")
+
+
+def iter_findings(node, is_finding):
+    """Every dict `is_finding` accepts, at any depth, whatever the file
+    layout (a flat list, `findings`, STRIDE `categories`, ...). A finding's
+    own contents are not searched further."""
+    if isinstance(node, dict):
+        if is_finding(node):
+            yield node
+            return
+        for value in node.values():
+            yield from iter_findings(value, is_finding)
+    elif isinstance(node, list):
+        for value in node:
+            yield from iter_findings(value, is_finding)
+
+
+def _confidence_check(evidence: Path):
+    """Criterion 8: (status, detail). `fail` when a threat or testability
+    finding has no `confidence` or one outside HIGH / MEDIUM / LOW (exact,
+    uppercase; the reports and the gate compare these words), naming up to
+    ten; `needs-review` when all have one, since whether the cited evidence
+    supports each level is a judgment; `n/a` when neither file exists."""
+    sources = [(p, _is_threat) for p in sorted((evidence / "security/threats").glob("BC-*.json"))]
+    testability = evidence / "qa/testability/testability-findings.json"
+    if testability.exists():
+        sources.append((testability, _is_testability))
+    if not sources:
+        return "n/a", "no threat or testability findings (run /scan and /assess)"
+    total, bad, unreadable = 0, [], []
+    for path, is_finding in sources:
+        data = _load_json(path)
+        rel = path.relative_to(evidence).as_posix()
+        if isinstance(data, dict) and "__error__" in data:
+            unreadable.append(rel)
+            continue
+        for i, finding in enumerate(iter_findings(data, is_finding), 1):
+            total += 1
+            if finding.get("confidence") not in CONFIDENCE:
+                bad.append(finding.get("id") if isinstance(finding.get("id"), str) else f"{rel} #{i}")
+    if bad or unreadable:
+        parts = []
+        if bad:
+            parts.append(f"{len(bad)} of {total} finding(s) without a confidence of HIGH, MEDIUM or LOW: "
+                         + ", ".join(bad[:10]) + (" ..." if len(bad) > 10 else ""))
+        if unreadable:
+            parts.append(f"unreadable: {', '.join(unreadable)}")
+        return "fail", "; ".join(parts) + " (re-run /assess for threats, /scan for testability)"
+    return "needs-review", (f"{total} finding(s), each with a confidence; "
+                            "spot-check that the cited evidence supports each level")
+
+
+ADVISORY_CAP = 10
+
+
+def _evidence_prefixes(evidence: Path) -> list[tuple]:
+    """How a citation can name the evidence dir: as configured in
+    context.json (default `evidence`), and as the evidence path relative to
+    the project root."""
+    prefixes = {("evidence",)}
+    try:
+        _, configured, root = el.context_paths(str(evidence))
+        if configured:
+            prefixes.add(scan_scope.rel_parts(configured))
+        rel = os.path.relpath(os.path.abspath(evidence), os.path.abspath(root))
+        if not rel.startswith(".."):
+            prefixes.add(scan_scope.rel_parts(rel))
+    except Exception:  # noqa: BLE001 - a bad context.json only narrows the check
+        pass
+    return [p for p in prefixes if p]
+
+
+def _is_source_citation(entry, prefixes) -> bool:
+    """An evidence entry that points at a line of the analyzed code: a
+    `file` and a `line` or `lines`, with the file outside the evidence dir.
+    A signals file (`evidence/security/security-signals.json` with a
+    `finding_id`, or any registered evidence path) is BrownKit's own
+    output: it can say a pattern was seen, not show the code."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("file"), str) or not entry["file"].strip():
+        return False
+    line, lines = entry.get("line"), entry.get("lines")
+    has_line = (isinstance(line, int) and not isinstance(line, bool) and line > 0) or \
+        (isinstance(lines, (str, int)) and not isinstance(lines, bool) and str(lines).strip() != "")
+    if not has_line:
+        return False
+    parts = scan_scope.rel_parts(entry["file"])
+    if any(parts[:len(p)] == p for p in prefixes):
+        return False
+    return not el.lookup("/".join(parts), evidence_dir="")
+
+
+def high_without_source(evidence: Path) -> list:
+    """The advisory for HIGH threats that cite no source line. HIGH means
+    executable code at the cited line shows the issue, so a HIGH threat
+    whose evidence is only signals findings has nothing that shows it.
+    Advisory only: criterion 8 checks that a confidence is there, not how
+    well it is earned."""
+    prefixes = _evidence_prefixes(evidence)
+    names = []
+    for path in sorted((evidence / "security/threats").glob("BC-*.json")):
+        data = _load_json(path)
+        if isinstance(data, dict) and "__error__" in data:
+            continue
+        rel = path.relative_to(evidence).as_posix()
+        for i, finding in enumerate(iter_findings(data, _is_threat), 1):
+            if finding.get("confidence") != "HIGH":
+                continue
+            cited = finding.get("evidence") if isinstance(finding.get("evidence"), list) else []
+            if not any(_is_source_citation(e, prefixes) for e in cited):
+                names.append(finding.get("id") if isinstance(finding.get("id"), str) else f"{rel} #{i}")
+    if not names:
+        return []
+    return [{"kind": "high-confidence-without-source", "count": len(names),
+             "findings": names[:ADVISORY_CAP],
+             "message": (f"{len(names)} HIGH threat finding(s) cite no source file with a line or lines: "
+                         + ", ".join(names[:ADVISORY_CAP]) + (" ..." if len(names) > ADVISORY_CAP else "")
+                         + "; cite the code line or lower the confidence")}]
+
+
 def _secret_hits(evidence: Path) -> list[str]:
     """`path:line (pattern)` for every secret value under the evidence dir,
     paths relative to it; never the value."""
@@ -303,9 +442,10 @@ def _secret_hits(evidence: Path) -> list[str]:
 
 
 def advisories(evidence: Path) -> list:
-    """Freshness and .gitattributes warnings. Computed after the criteria
-    and kept apart from them, so they can't change a status or the exit
-    code; a failure here becomes an advisory too, never an error."""
+    """Freshness, .gitattributes and HIGH-without-source warnings. Computed
+    after the criteria and kept apart from them, so they can't change a
+    status or the exit code; a failure here becomes an advisory too, never
+    an error."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         import evidence_freshness as ef
@@ -322,9 +462,14 @@ def advisories(evidence: Path) -> list:
                 if key in f:
                     item[key] = f[key]
             out.append(item)
-        return out + ef.gitattributes_advisories(str(evidence))
+        out += ef.gitattributes_advisories(str(evidence))
     except Exception as exc:  # noqa: BLE001 - advisories must never break validation
-        return [{"kind": "error", "message": f"advisories could not be computed: {exc}"}]
+        out = [{"kind": "error", "message": f"advisories could not be computed: {exc}"}]
+    try:
+        out += high_without_source(evidence)
+    except Exception as exc:  # noqa: BLE001
+        out.append({"kind": "error", "message": f"confidence advisory could not be computed: {exc}"})
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:

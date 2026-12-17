@@ -439,9 +439,25 @@ Per finding:
   "file": "src/.../PaymentScheduler.cs",
   "line": 142,
   "snippet": "var now = DateTime.Now;",
-  "recommended_seam": "Inject IClock"
+  "recommended_seam": "Inject IClock",
+  "confidence": "HIGH"
 }
 ```
+
+`confidence` is required on every finding (`HIGH`, `MEDIUM` or `LOW`,
+uppercase), and it rates the evidence at `file:line`:
+
+- `HIGH` only when executable code at the cited line itself shows the
+  issue or the control: a call, an assignment, a config value. Never for
+  an import, a comment, a docstring, or a string in a test fixture or an
+  example.
+- `MEDIUM` when a pattern in the code strongly suggests it but the full
+  path isn't shown (the call is there; where its input comes from isn't).
+- `LOW` when inferred, theoretical, or dependent on runtime configuration.
+  A finding based on a comment, a docstring, a name or an example value is
+  `LOW` at most.
+
+The file is `{ "source": "...", "findings": [ ... ] }`.
 
 Output: `evidence/qa/testability/testability-findings.json`.
 
@@ -521,6 +537,8 @@ Output:
 3. Every skipped sub-step is recorded as `not-collected` with a reason in
    `workflow.json.notes`.
 4. Every security / QA finding has a file path (and line where meaningful).
+   Every testability finding has a `confidence` (`HIGH | MEDIUM | LOW`)
+   that follows the rules in QS3.
 5. Coverage records carry `"source"` and `"confidence"` fields — never bare
    percentages.
 6. `workflow.json.phases.scan.status == "completed"` and
