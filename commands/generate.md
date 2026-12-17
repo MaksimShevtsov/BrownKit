@@ -33,6 +33,9 @@ materially better output than a repo-wide prompt.
 
 # Preconditions
 
+- Map the evidence first: run `scripts/bash/evidence-tree.sh --format text`
+  (PowerShell: `scripts/powershell/evidence-tree.ps1`) and open only what it
+  points to.
 - `workflow.json.phases.discover.status == "completed"`.
 - `evidence/discovery/domain-model.md` and `evidence/qa/qa-context.json`
   exist.
@@ -120,7 +123,10 @@ emit time (expansions hide drift). Include:
 - Dependency / config files that materially affect the capability
   (e.g., `application-payments.yml`).
 
-Exclude: generated code, vendored dependencies, node_modules-equivalents.
+Exclude vendored dependencies and generated output: `node_modules/`,
+`target/`, `build/`, `dist/`, `out/`, `obj/`, `.gradle/`, `.venv/`, `venv/`,
+`__pycache__/`, `coverage/`, `*.min.js`, `*.min.css`, `*.map`, `.specify/`,
+`specs/` (the `GENERATED_EXCLUDES` list freshness uses).
 
 Downstream tools use `files.txt` as a **hard boundary**. Keep it
 well-curated, not exhaustive — aim for < 300 files per capability.
@@ -294,6 +300,10 @@ to evidence or be marked as an open question.
 - `artifacts[]` — every file written under `evidence/generate/`.
 - In `notes[]`, record which capabilities were skipped for prompts or
   spec seeds and why; record if `--no-skills` or `--no-agents` was passed.
+- After the updates above, run
+  `scripts/bash/evidence-index.sh --command generate` (PowerShell:
+  `scripts/powershell/evidence-index.ps1`); do not list its outputs in
+  `artifacts[]`.
 
 ## Summarize to the user
 

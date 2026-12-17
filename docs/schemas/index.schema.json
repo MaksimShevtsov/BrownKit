@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://brownkit.dev/schemas/index.schema.json",
+  "title": "BrownKit evidence index",
+  "description": "evidence/index.json, written by evidence-index. One entry per file under evidence/ (navigation files and .gitkeep placeholders excepted). Re-running with nothing changed rewrites nothing: no wall-clock time appears except in changed_at of content that changed.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "brownkit_version", "last_change_at", "navigation", "freshness", "files"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "brownkit_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "last_change_at": {
+      "description": "The newest changed_at among the files; null when there are none.",
+      "oneOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]
+    },
+    "navigation": {
+      "description": "The generated navigation files (INDEX.md, area README.md files, capabilities.md).",
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "freshness": {
+      "description": "Per area with collected evidence, its freshness as of this index run. An area that isn't listed has no collected evidence (not-collected). Freshness is a warning only: it never changes a gate verdict.",
+      "type": "object",
+      "propertyNames": {"enum": ["discovery", "security", "qa", "risk", "reports", "generate", "scaffold"]},
+      "additionalProperties": {"$ref": "#/$defs/freshness"}
+    },
+    "files": {
+      "type": "object",
+      "propertyNames": {"pattern": "^[^/\\\\].*$"},
+      "additionalProperties": {"$ref": "#/$defs/entry"}
+    }
+  },
+  "$defs": {
+    "timestamp": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "ref": {"type": "string", "pattern": "^[^@\\s]+@sha256:[0-9a-f]{12}$"},
+    "freshness": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "changed_count", "changed_sample"],
+      "properties": {
+        "status": {"description": "The worst status among the area's files: stale > unknown > collected.", "enum": ["collected", "stale", "unknown"]},
+        "reason": {
+          "description": "Why, for stale and unknown. inputs-changed: code committed since the source commit, or a registered external input, changed. upstream-changed: evidence this area was derived from changed. not-a-git-repo, no-provenance, source-commit-missing, working-tree-dirty: freshness can't be told.",
+          "enum": ["inputs-changed", "upstream-changed", "not-a-git-repo", "no-provenance", "source-commit-missing", "working-tree-dirty"]
+        },
+        "changed_count": {"description": "How many changed paths are behind the reason.", "type": "integer", "minimum": 0},
+        "changed_sample": {
+          "description": "The first changed paths, sorted: code paths relative to the repository root, external inputs as context.json gives them, upstream files relative to the evidence folder.",
+          "type": "array", "maxItems": 5, "items": {"type": "string"}
+        },
+        "upstream_areas": {"description": "For upstream-changed: the areas whose evidence changed.", "type": "array", "items": {"type": "string"}},
+        "source_commit": {"description": "The oldest source commit of the area's files, by commit date.", "type": "string", "pattern": "^[0-9a-f]{12}$"},
+        "source_commits": {"description": "How many different source commits the area's files have, when more than one.", "type": "integer", "minimum": 2}
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hash", "changed_at"],
+      "properties": {
+        "hash": {
+          "description": "sha256 of the content: BOM and CRLF normalized for text, BrownKit frontmatter removed for files that carry it.",
+          "type": "string", "pattern": "^[0-9a-f]{64}$"
+        },
+        "changed_at": {"description": "When this content first appeared.", "$ref": "#/$defs/timestamp"},
+        "phase": {"enum": ["init", "scan", "discover", "report", "assess", "generate", "scaffold", "finish", "decision"]},
+        "registered": {"description": "false for a file the artifact registry doesn't know.", "const": false},
+        "source_commit": {
+          "description": "HEAD of the analyzed code (12 hex) when a command last vouched for this file; none outside git. Absent when no command has vouched for it yet.",
+          "type": "string", "pattern": "^([0-9a-f]{12}|none)$"
+        },
+        "source_dirty": {
+          "description": "true when the analyzed code had uncommitted changes at that point. Absent when it is unknown (git status failed) or no command has vouched for the file yet; never null.",
+          "type": "boolean"
+        },
+        "inputs": {"description": "Evidence files this one was derived from, with their content hash at the time.",
+                   "type": "array", "items": {"$ref": "#/$defs/ref"}},
+        "links": {"description": "The inputs as paths relative to this file.", "type": "array", "items": {"type": "string"}},
+        "derived_from": {"description": "For a handoff file copied or sliced from one source: that source.", "$ref": "#/$defs/ref"},
+        "external_inputs": {
+          "description": "The registered inputs (context.json -> inputs) this file was produced from, each as its path relative to the project root and content hash at the time (\"<path>@sha256:<hex>\"), or the hash alone (\"sha256:<hex>\") when it lies outside the project, so no local absolute path is stored. Freshness finds the file by input name in context.json. Compared by hash, because they often live in a build folder the code diff leaves out.",
+          "type": "object",
+          "propertyNames": {"pattern": "^inputs\\.[A-Za-z0-9_]+$"},
+          "additionalProperties": {"type": "string", "pattern": "^(.+@)?sha256:[0-9a-f]{12}$"}
+        }
+      }
+    }
+  }
+}

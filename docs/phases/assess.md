@@ -27,8 +27,14 @@
 ## False positive management
 
 Findings can be marked `false_positive | mitigated_elsewhere |
-accepted_risk`, each with rationale. `--fp-review <path>` applies
-pre-recorded decisions on re-run.
+accepted_risk`, each with rationale. `--fp-review <path>` imports a
+review file as decision records (`evidence-decision import-fp-review`);
+every active decision in `decisions/` is then applied to the catalog
+`status`.
+
+Last step: `evidence-index --command assess` refreshes `index.json`,
+`INDEX.md`, the area `README.md`s and the run log; see
+[`scripts/README.md`](../../scripts/README.md).
 
 ## Gates
 

@@ -25,6 +25,9 @@ You do not generate new analysis. You verify, assemble, and hand off.
 
 # Preconditions
 
+- Map the evidence first: run `scripts/bash/evidence-tree.sh --format text`
+  (PowerShell: `scripts/powershell/evidence-tree.ps1`) and open only what it
+  points to.
 - `workflow.json.phases.discover.status == "completed"`.
 
 Capture optional-phase flags:
@@ -46,7 +49,7 @@ exactly which phases were skipped.
 for the `needs-review` items it flags:
 
 ```bash
-./.specify/scripts/bash/validate-evidence.sh --evidence-dir evidence [--strict]
+scripts/bash/validate-evidence.sh --evidence-dir evidence [--strict]
 ```
 
 The helper returns JSON with `pass | fail | needs-review | n/a` per
@@ -71,7 +74,7 @@ record `pass | fail | n/a` with a reason.
 | 10 | File-to-capability coverage ≥ target. Prefers `discovery/coverage-summary.json`, falling back to a labeled `File-to-capability coverage: N%` line; an honestly reported sub-target figure with documented orphans is `needs-review`, not a flat fail. | `discovery/coverage-summary.json` (fallback: `discovery/coverage.md`) |
 | 11 | Industry blueprint comparison complete. | `discovery/blueprint-comparison.md` (unless `--no-blueprint` was used at `/discover`) |
 | 12 | Domain model generated with full code traceability. | `discovery/domain-model.md` — every BC has code paths and source links |
-| 13 | All five reports generated; SDET report includes **Not-Collected Summary**. | `reports/*.md`; inspect SDET report for the mandatory section |
+| 13 | All five reports generated; SDET report includes **Not-Collected Summary**. | `reports/stakeholder-report.md`, `architect-report.md`, `dev-report.md`, `sdet-report.md`, and `security-report.md` when `/assess` ran (not `reports/README.md`, which is an index); inspect SDET report for the mandatory section |
 | 14 | All evidence preserved with full cross-referencing. | source-link audit (see Part B) |
 
 For each failing item, list:
@@ -182,7 +185,8 @@ single team bundle):
 - Ensure every subdirectory has either real content or a `.gitkeep`.
 - Emit `evidence/README.md` — a single entry point listing every produced
   artifact with a one-line description (auto-generated from
-  `workflow.json.phases.*.artifacts`).
+  `workflow.json.phases.*.artifacts`). Its first line links to `INDEX.md`,
+  the generated map of the whole tree.
 - Emit `evidence/manifest.json` — machine-readable index:
 
   ```json
@@ -221,8 +225,15 @@ files it does not own must not appear in the evidence manifest.
 
 - `phases.finish.status = "completed"`.
 - `phases.finish.started_at` / `completed_at` set.
-- `artifacts[]` — acceptance-check file, manifest, every handoff bundle
-  README.
+- `artifacts[]` — every file this phase wrote: `acceptance-check.md`,
+  `README.md`, `manifest.json`, and every file under `generate/handoff/`
+  (bundle READMEs, capability copies, slices, `risk-overview.json`,
+  `open-questions.md`, `shared/`, `handoff-conflicts.md`). Only listed
+  files get a recorded source commit.
+- After the updates above, run
+  `scripts/bash/evidence-index.sh --command finish` (PowerShell:
+  `scripts/powershell/evidence-index.ps1`); do not list its outputs in
+  `artifacts[]`.
 
 ## Summarize to the user
 
@@ -253,7 +264,11 @@ files it does not own must not appear in the evidence manifest.
 1. `acceptance-check.md` exists and lists every one of the 14 criteria
    with `pass | fail | n/a`.
 2. `manifest.json` exists, validates against the sketch schema, and lists
-   every artifact currently present under `evidence/`.
+   every artifact currently present under `evidence/`. The navigation files
+   (`INDEX.md`, `index.json`, area `README.md`s, `capabilities.md`, the run
+   log, `decisions/`) are listed under `navigation`, never under
+   `phases.*.artifacts`. Check this gate after `evidence-index --command
+   finish` has run: that run fills `navigation`.
 3. Every team bundle has a `README.md` and at least one capability
    subdirectory (or is marked `unassigned` with a warning).
 4. No report contains a broken `*Source: ...*` link after Part B.

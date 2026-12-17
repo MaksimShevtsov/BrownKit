@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://brownkit.dev/schemas/frontmatter.schema.json",
+  "title": "BrownKit frontmatter (parsed)",
+  "description": "The YAML frontmatter block BrownKit writes on its own markdown artifacts, after parsing. See frontmatter.md for the format and the rules.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "phase", "produced_by", "brownkit_version"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.{}/-]+$",
+      "description": "Path inside evidence/ without its extension; DEC-<8 hex> on decision records."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Fixed name from the artifact registry; never copied from a heading."
+    },
+    "phase": {
+      "enum": ["init", "scan", "discover", "report", "assess", "generate", "scaffold", "finish", "index", "decision"]
+    },
+    "produced_by": {
+      "type": "string",
+      "pattern": "^(speckit\\.brownkit\\.[a-z-]+|evidence-index|evidence-decision)$"
+    },
+    "brownkit_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "created": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "source_commit": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{12}|none)$"
+    },
+    "source_dirty": {
+      "type": "boolean"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^[^@\\s]+@sha256:[0-9a-f]{12}$"}
+    },
+    "status": {
+      "enum": ["collected", "partial"]
+    },
+    "links": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {"type": "string", "pattern": "^BC-[0-9]{3}$"}
+    },
+    "kind": {
+      "description": "Decision records only.",
+      "enum": ["capability-lock", "false-positive", "mitigated-elsewhere", "risk-acceptance", "gate-waiver"]
+    },
+    "subject": {"description": "Decision records only: the finding ID, the capability ID, or l1-capabilities.", "type": "string", "minLength": 1},
+    "findings": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*(-[A-Za-z0-9]+)+$"}},
+    "verdict_line": {"description": "gate-waiver only: the gate line being waived, verbatim.", "type": "string", "pattern": "^BROWNKIT-GATE v1 BC-[0-9]{3} (BLOCK|WARN) "},
+    "locked": {"description": "capability-lock only: `BC-NNN Name` per locked capability.", "type": "array", "items": {"type": "string", "pattern": "^BC-[0-9]{3}( .*)?$"}},
+    "decided_by": {"description": "Free text from the person who decided; a role is recommended over a name.", "type": "string", "minLength": 1},
+    "supersedes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^DEC-[0-9a-f]{8}$"}},
+    "expires": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    "origin": {"description": "Imported decisions only: the file they came from, as path@sha256:<12 hex>.", "type": "string", "pattern": "^[^@\\s]+@sha256:[0-9a-f]{12}$"}
+  }
+}

@@ -4,7 +4,152 @@ All notable changes to BrownKit are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-17
+
+### Added
+- `evidence-tree` helper script (bash and PowerShell shims): a read-only map
+  of the evidence folder by area. Each registered artifact shows as
+  `collected` or `not-collected (run /<phase>)`, and files the registry
+  doesn't know show as `unregistered`. `--outline` lists a file's headings
+  or top-level JSON keys; `--status` gives per-area counts. A missing or
+  empty evidence folder exits 0 with `not initialized`.
+- Provenance primitives in `evidence_lib.py`:
+  - a BrownKit frontmatter block for BrownKit's own markdown (a restricted
+    YAML subset with a stdlib parser and emitter), defined in
+    `docs/schemas/frontmatter.md` and `frontmatter.schema.json`;
+  - a content hash that ignores BrownKit's block, a BOM and CRLF/LF
+    differences;
+  - an injectable clock (`--now`, then `BROWNKIT_NOW`);
+  - a per-artifact `inputs` table that records what each artifact is
+    derived from.
+
+  Tests show that a block on the stamped markdown leaves the gate verdict
+  and all 14 acceptance criteria unchanged.
+- `evidence-index` helper script (bash and PowerShell shims). It rebuilds
+  the navigation layer of the evidence folder:
+  - `index.json`, with a content hash, provenance and inputs per file;
+  - `INDEX.md`, one `README.md` per area, and `capabilities.md` (one row
+    per L1 capability, linked across areas, with per-capability gaps);
+  - frontmatter on the command's own markdown;
+  - `.gitattributes`, when absent.
+
+  Provenance is per file, so a later phase never re-dates earlier
+  evidence. A re-run with nothing changed rewrites nothing. A file of the
+  phase that changed in the run but isn't in its `artifacts[]` is not
+  vouched for and is reported as "written by /X but not listed in
+  artifacts[]".
+- An append-only run log. Each `evidence-index` run appends one line to
+  `evidence/log.jsonl`: what was added, modified or removed by content hash
+  since the previous index, and how many stamps were skipped and warnings
+  raised. Each list keeps up to 50 paths and the counts are exact. The line
+  is written last, so a run that fails leaves none. `log.md` shows the
+  newest 50 runs. Lines that a union merge interleaves render the same on
+  every machine. Schema: `docs/schemas/log-entry.schema.json`.
+- `evidence-decision` helper script (bash and PowerShell shims). It records
+  decisions in `evidence/decisions/`, one file each, never rewritten: false
+  positives, findings mitigated elsewhere, accepted risks, and gate waivers.
+  `import-fp-review` turns an fp-review file into records, copying each
+  entry and citing the file by hash. A decision's ID is a hash of its
+  substance, so recording it again is a no-op. A contradicting decision must
+  name the one it supersedes; `--supersedes` repeats, so one record can
+  settle two decisions that a merge brought together, and `list` and
+  `INDEX.md` mark such conflicts. Waivers are informational and never change
+  a gate verdict. `evidence-index --command discover` records a capability
+  lock when the L1 set changes. `INDEX.md` counts current decisions and
+  lists the newest, `capabilities.md` links them per capability, and the run
+  log records each one. Schemas: `docs/schemas/fp-decisions.schema.json`,
+  and decision keys in the frontmatter schema.
+- Evidence freshness, as warnings only. An area is `stale` when the analyzed
+  code changed in a commit since its evidence was produced, when a
+  registered external input changed, or when the evidence it was derived
+  from changed; `unknown` when that can't be told (no git, no recorded
+  commit, uncommitted changes). Without git, derived areas are still checked
+  against their upstream evidence. The code diff is limited to the codebase
+  folder and leaves out the evidence folder, `/scaffold`'s writes, the root
+  `CLAUDE.md` and `AGENTS.md`, and generated files (`node_modules/`,
+  `target/`, ...), so committing evidence or tooling output never makes
+  evidence stale; the `source_dirty` check uses the same paths, and git runs
+  with `--no-optional-locks` so a check never blocks a commit. Hand-editing
+  a file keeps its original commit and input hashes, so an edit doesn't make
+  stale evidence read as fresh. External inputs are recorded with a
+  project-relative path, or by hash alone when outside the project.
+  `index.json` records each area's freshness, `INDEX.md` and the area
+  READMEs show it (with the oldest source commit), `evidence-tree --status`
+  computes it live, and `validate-evidence` adds `advisories[]` without
+  changing its criteria or exit codes. Gate verdicts are unchanged.
+- `docs/schemas/index.schema.json`; `manifest.schema.json` gains an optional
+  `navigation` object.
+
+### Changed
+- Scripts contract: every script still prints JSON on stdout, and all but
+  two write nothing. `evidence-index` and `evidence-decision` write only
+  under the evidence folder; `evidence-index` changes no file's body except
+  to remove copied BrownKit blocks in `generate/handoff/` and, on
+  `--command finish`, to set `manifest.json` → `navigation`.
+- Commands use the new scripts. The writing commands start from the
+  `evidence-tree` map, and `/enrich`, `/gate` and `/validate`, which run
+  before spec-kit steps, from `evidence-tree --status` only; the eight
+  writing commands end with `evidence-index --command <phase>`, whose
+  outputs are never listed in `artifacts[]`. `/assess --fp-review` imports
+  the file as decision records and applies every active decision to the
+  catalog `status`. `/gate` adds a Freshness line, lists the capability's
+  waivers on record (and whether each matches the current verdict line), and
+  prints, never runs, the `evidence-decision waive` command for a BLOCK or
+  WARN; the verdict is unchanged. `/validate` adds a Freshness note.
+  `/finish` links its `README.md` to `INDEX.md`; its acceptance gate 2 lists
+  the navigation files under `manifest.json` → `navigation`, which
+  `evidence-index --command finish` fills, never under `phases.*.artifacts`.
+  `/finish` and `/scaffold` list every file they write in `artifacts[]`
+  (handoff slices, `README.md`, `scaffold/run-manifest.json`), so a clean
+  run leaves no area without a recorded source commit. `/generate`'s `files.txt` exclusions list the `GENERATED_EXCLUDES`
+  patterns. Every script call in the commands now uses the same
+  `scripts/bash/…` (or `scripts/powershell/…`) form; `/init`, `/scan` and
+  `/finish` used a `./.specify/` prefix.
+- `/finish` acceptance criterion 13 names the five report files instead of
+  `reports/*.md`, so the `reports/README.md` index is never counted as a
+  report.
+
+### Fixed
+- Acceptance criterion 5 (security risk scores cover every L1) failed
+  falsely when `security/risk-scores.json` named each entry's capability as
+  `capability`, the key every other per-capability file uses: the validator
+  read only `id`. It now reads `capability`, then `id`, so evidence keyed
+  either way passes, and `/assess` names the key explicitly. An entry with
+  neither key is reported in the criterion's detail ("1 malformed entry
+  skipped") instead of being dropped silently.
+- `/gate` found a capability's section in `domain-model.md` only when its
+  header was a plain `BC-NNN: Name` line. A header written as a markdown
+  heading (`### BC-001: Payments`) gave `criticality=unknown`, so the rule
+  that blocks a high-criticality capability with blocked testability could
+  never fire. The gate now uses the same L1 header rule as the evidence
+  index (an optional `#`–`######` heading marker; `BC-NNN-NN:` L2 lines never
+  match). **Verdicts on existing evidence may tighten from WARN to BLOCK**
+  where such headings were used. `/discover` D7 now asks for plain
+  `BC-NNN: Name` lines.
+- A `.gitattributes` keeps the bash shims at LF line endings. Without it, a
+  project that commits `.specify/` and is cloned with
+  `core.autocrlf=true` got CRLF shims, whose `bash\r` shebang fails.
+  spec-kit installs the file with the extension, so it covers the
+  installed shims.
+- The PowerShell shims called only `python3`, which on Windows is often
+  missing or a Microsoft Store stub, and half of them used a three-argument
+  `Join-Path` that Windows PowerShell 5.1 rejects. Every shim now tries
+  `python3`, then `py -3`, then `python`, keeps the first that reports
+  Python 3.9 or later, and otherwise exits 127 with a message naming what
+  it tried.
+- `/init`, `/scan` and `/finish` called their helper scripts at
+  `./.specify/scripts/…`, and `/init`'s `detect-stack` placeholder at
+  `../../scripts/…`. Both point at spec-kit's own scripts folder, where
+  BrownKit's scripts are not installed. Every call now uses the
+  `scripts/bash/…` form, which spec-kit rewrites to the extension's
+  installed folder.
+- Artifact registry (`evidence_lib.py`) path lookup now accepts `\`
+  separators, `./` and repeated `/`, and an `evidence/` (or configured
+  evidence-dir) prefix. Handoff patterns use a `{team}` token that never
+  matches the reserved `shared` folder, so cross-team files under
+  `generate/handoff/shared/` no longer resolve as a team bundle. Copies of
+  `security-brief.md` and `risks.json` in a team bundle are registered as
+  optional.
 
 ## [1.2.1] - 2026-12-15
 

@@ -28,6 +28,9 @@ If no arguments are provided, infer the capability from the spec-kit context
 
 # Preconditions
 
+- Check the evidence first, without loading the whole tree: run
+  `scripts/bash/evidence-tree.sh --status --format text` (PowerShell:
+  `scripts/powershell/evidence-tree.ps1`; add `--area <name>` for one area).
 - `workflow.json.phases.discover.status == "completed"`.
 
 Capture optional flags:
@@ -37,6 +40,11 @@ Capture optional flags:
 
 Neither is required, but each adds criteria to check. Be explicit about which
 criteria are skipped because a phase was not run.
+
+Each area the `evidence-tree.sh --status` output of the first
+Precondition reports as `stale` or `unknown` goes in the Freshness note of
+the output: criteria checked against it compare with evidence that may be out of
+date. Freshness never changes a criterion's result or the verdict.
 
 ---
 
@@ -114,6 +122,10 @@ Present the result inline. No files are written to the evidence tree.
 
 ### Skipped Criteria
 {list phases not run that caused skips — e.g., "A1–A3 skipped: assess not run"}
+
+### Freshness
+{each stale or unknown area with its reason, from evidence-tree --status}
+(omit when every area is collected)
 ```
 
 If the verdict is `PASS`, keep it brief — verdict, a one-line confirmation,

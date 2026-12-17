@@ -1,8 +1,8 @@
 ---
 description: "Initialize the BrownKit brownfield pipeline: capture project / security / QA scope and create the evidence tree."
 scripts:
-  sh: ../../scripts/bash/detect-stack.sh
-  ps: ../../scripts/powershell/detect-stack.ps1
+  sh: scripts/bash/detect-stack.sh
+  ps: scripts/powershell/detect-stack.ps1
 ---
 
 # Role
@@ -28,6 +28,9 @@ Treat unknown flags as hints for the conversation with the user, not errors.
 
 # Preconditions
 
+- Map the evidence first: run `scripts/bash/evidence-tree.sh --format text`
+  (PowerShell: `scripts/powershell/evidence-tree.ps1`) and open only what it
+  points to.
 - Current working directory is the project root.
 - `brownkit-config.yml` **may** exist (from `config-template.yml`). If present,
   load it as the base for `context.json`. User `$ARGUMENTS` and interactive
@@ -50,7 +53,7 @@ parse its JSON output into `context.json.project.detected.*` and
 `workflow.json.adaptations.*`. Example:
 
 ```bash
-./.specify/scripts/bash/detect-stack.sh --root ./
+scripts/bash/detect-stack.sh --root ./
 ```
 
 The helper reports languages, manifests, frameworks, CI platforms, frontend
@@ -243,6 +246,11 @@ evidence/
 Add an `evidence/.gitignore` containing a single line: `!.gitkeep`
 (so the directory is trackable but the user can override). Place a `.gitkeep`
 in every empty subdirectory.
+
+Last, run `scripts/bash/evidence-index.sh --command init`
+(PowerShell: `scripts/powershell/evidence-index.ps1`). It writes the navigation files
+(`INDEX.md`, `index.json`, area `README.md`s, the run log) and
+`evidence/.gitattributes` when there is none; they are not phase artifacts.
 
 ## 7. Summarize to the user
 

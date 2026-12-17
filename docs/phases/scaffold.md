@@ -34,6 +34,11 @@ Edit `templates/clients.yml`. An unrecognised client id receives universal
 `.agents/skills/` output and a `skipped` entry in the manifest; BrownKit
 does not fetch or guess a client's format.
 
+Last step: `evidence-index --command scaffold` refreshes `index.json`,
+`INDEX.md`, the area `README.md`s and the run log; see
+[`scripts/README.md`](../../scripts/README.md). Its outputs never go in
+the run manifest.
+
 ## Gates
 
 6 acceptance gates. Most important: declined artifacts are absent rather

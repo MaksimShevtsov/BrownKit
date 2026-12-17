@@ -32,6 +32,9 @@ Hard rules:
 
 # Preconditions
 
+- Map the evidence first: run `scripts/bash/evidence-tree.sh --format text`
+  (PowerShell: `scripts/powershell/evidence-tree.ps1`) and open only what it
+  points to.
 - `workflow.json.phases.discover.status == "completed"`.
 - `evidence/discovery/domain-model.md` exists with locked `BC-NNN` IDs.
 - `evidence/qa/qa-context.json` exists.
@@ -250,6 +253,10 @@ default 0.30 / 0.40 / 0.30):
 security = likelihood × w_l + impact × w_i + exposure × w_e
 ```
 
+Output: `evidence/security/risk-scores.json` — `{"capabilities": [...]}`,
+one entry per locked L1 with its dimensions, composite and drivers; each
+entry carries `capability` (the BC id), like the other per-capability files.
+
 ## QA composite
 
 **QA composite** (weights default 0.35 / 0.30 / 0.20 / 0.15):
@@ -358,9 +365,19 @@ of the markers when applicable:
 - `accepted_risk` — known risk consciously accepted by the organization.
   Document the decision reference.
 
-If `--fp-review <path>` was provided, load and apply those decisions as
-overrides; otherwise emit findings cleanly and let a human review pass
-update them via re-run with `--fp-review`.
+If `--fp-review <path>` was provided, record its decisions first:
+`scripts/bash/evidence-decision.sh import-fp-review --file <path>
+--decided-by "<reviewer role>"` (PowerShell: `scripts/powershell/evidence-decision.ps1`). Ask
+the user for the role if it isn't known. If the import is refused (another
+active decision on the same finding), show the message and ask the user;
+never add `--supersedes` yourself.
+
+Then apply every decision that
+`scripts/bash/evidence-decision.sh list --state active` returns, whether imported or recorded earlier: set the `status` of each
+finding in its `findings` to `false_positive`, `mitigated_elsewhere` or
+`accepted_risk` (kind `false-positive`, `mitigated-elsewhere`,
+`risk-acceptance`) and cite the decision `id` in the rationale. Findings
+without one are emitted cleanly for a human review pass.
 
 ---
 
@@ -372,6 +389,10 @@ update them via re-run with `--fp-review`.
 - `artifacts[]` — every file written.
 - Append `notes[]` entries for any capability with
   `unified: "unknown"` or `"partial"`, including the specific absent signals.
+- After the updates above, run
+  `scripts/bash/evidence-index.sh --command assess` (PowerShell:
+  `scripts/powershell/evidence-index.ps1`); do not list its outputs in
+  `artifacts[]`.
 
 ## Summarize to the user
 

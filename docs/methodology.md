@@ -35,6 +35,18 @@ per-phase spec in [`phases/`](phases/).
 6. **Every conclusion is one click from raw evidence.** Reports carry
    source links; prompts and spec seeds cite finding ids.
 
+## Navigating evidence
+
+Every writing command ends with `evidence-index`, which keeps a generated
+map next to the evidence: `INDEX.md` (start here), one `README.md` per area,
+`capabilities.md` (each capability across areas), `index.json` (per-file
+hash, source commit and inputs) and a run log. `evidence-tree` prints the
+same map, and `evidence-tree --status` says which areas are stale: the code
+or the evidence they were derived from changed since they were produced.
+Staleness is a warning, never a verdict. Review decisions (false positives,
+accepted risks, gate waivers) are records in `decisions/`, written by
+`evidence-decision`. See [`scripts/README.md`](../scripts/README.md).
+
 ## Phase-to-artifact map
 
 | Phase | Writes |

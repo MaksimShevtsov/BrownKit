@@ -24,6 +24,9 @@ code alone, **FLAG** — do not guess.
 
 # Preconditions
 
+- Map the evidence first: run `scripts/bash/evidence-tree.sh --format text`
+  (PowerShell: `scripts/powershell/evidence-tree.ps1`) and open only what it
+  points to.
 - `evidence/workflow.json.phases.scan.status == "completed"`.
 - `evidence/discovery/candidates.md` exists with ≥1 candidate.
 - Signal files from `/scan` exist (or are present as `not-collected` stubs).
@@ -332,7 +335,8 @@ Output: `evidence/qa/qa-context.json` (machine-readable, keyed by BC id).
 # D7 — Domain Model Generation
 
 Produce `evidence/discovery/domain-model.md` — consolidated, self-contained.
-Use `templates/domain-model.md` as the skeleton. For each L1:
+Use `templates/domain-model.md` as the skeleton. For each L1 (write the
+header as a plain `BC-NNN: Name` line, as below, not a markdown heading):
 
 ```
 BC-{NNN}: {Capability Name}                           {L2 count} L2s
@@ -433,6 +437,10 @@ Output: `evidence/discovery/blueprint-comparison.md`
 - `artifacts[]` — every file written in this phase.
 - Append to `notes[]` any L1 locked with unresolved `OWNERSHIP_CONFLICT`
   or any D8 `MISSING` items that need stakeholder input.
+- After the updates above, run
+  `scripts/bash/evidence-index.sh --command discover` (PowerShell:
+  `scripts/powershell/evidence-index.ps1`); do not list its outputs in
+  `artifacts[]`.
 
 ## Summarize to the user
 

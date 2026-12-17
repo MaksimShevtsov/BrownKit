@@ -24,6 +24,9 @@ after `/assess` (all five emit). It can be re-run any time evidence changes.
 
 # Preconditions
 
+- Map the evidence first: run `scripts/bash/evidence-tree.sh --format text`
+  (PowerShell: `scripts/powershell/evidence-tree.ps1`) and open only what it
+  points to.
 - `workflow.json.phases.discover.status == "completed"`.
 - `evidence/discovery/domain-model.md` exists.
 - `evidence/qa/qa-context.json` exists.
@@ -302,6 +305,10 @@ create the file; in the terminal summary, state:
 - `artifacts[]` — every file written (including conditional side-cars).
 - In `notes[]`, record `report: security skipped — assess not done` if
   that branch was taken.
+- After the updates above, run
+  `scripts/bash/evidence-index.sh --command report` (PowerShell:
+  `scripts/powershell/evidence-index.ps1`); do not list its outputs in
+  `artifacts[]`.
 
 Note: because `/report` is re-runnable, do **not** refuse to re-run when
 `phases.report.status == "completed"`. Update timestamps and artifact lists

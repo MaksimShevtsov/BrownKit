@@ -1,0 +1,5 @@
+# Bash shims must keep LF endings: with CRLF the shebang reads `bash\r` and
+# the shim fails. spec-kit copies this file into
+# .specify/extensions/brownkit/, so it also protects the installed shims in a
+# project checked out with core.autocrlf=true.
+*.sh text eol=lf

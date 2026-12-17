@@ -27,6 +27,10 @@ hint, CI platforms, common coverage-report paths.
   - `coverage_source`: `report` if registered, else `proxy`.
 - Empty evidence tree with `.gitkeep`.
 
+Last step: `evidence-index --command init` refreshes `index.json`,
+`INDEX.md`, the area `README.md`s and the run log; see
+[`scripts/README.md`](../../scripts/README.md).
+
 ## Gates
 
 6 acceptance gates. Most important: every `inputs.*` is either an existing

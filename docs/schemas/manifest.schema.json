@@ -49,6 +49,19 @@
           "bundle_path":  { "type": "string" }
         }
       }
+    },
+    "navigation": {
+      "description": "Optional. The navigation files evidence-index generates, listed here instead of under phases.*.artifacts (no command writes them). Paths are relative to evidence/.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "index":        { "type": "string" },
+        "machine_index": { "type": "string" },
+        "capabilities": { "type": "string" },
+        "log":          { "type": "string" },
+        "decisions":    { "type": "array", "items": { "type": "string" } },
+        "area_indexes": { "type": "array", "items": { "type": "string" } }
+      }
     }
   }
 }
