@@ -312,6 +312,15 @@ class ReadmeLayoutMatchesRegistry(unittest.TestCase):
                       else any(fnmatch.fnmatchcase(n, base) for n in names))
             self.assertTrue(listed, f"README layout misses {a.pattern}")
 
+    def test_navigation_files_are_listed(self):
+        # Optional (an unindexed folder is complete), but a full run always
+        # makes them, so the layout of a full run shows them.
+        for a in el.ARTIFACTS:
+            if a.phase == el.NAV_PHASE and "/" not in a.pattern:
+                self.assertIn(a.pattern, self.block)
+        self.assertIn("a README.md in every area", self.block)
+        self.assertIn("decisions/", self.block)
+
 
 class MethodologyMapMatchesRegistry(unittest.TestCase):
     def setUp(self):

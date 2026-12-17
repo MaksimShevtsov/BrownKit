@@ -4,7 +4,7 @@ All notable changes to BrownKit are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-17
 
 ### Added
 - `evidence-tree` helper script (bash and PowerShell shims): a read-only map
@@ -42,60 +42,64 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is written last, so a run that fails leaves none. `log.md` shows the
   newest 50 runs. Lines that a union merge interleaves render the same on
   every machine. Schema: `docs/schemas/log-entry.schema.json`.
-- `evidence-decision` helper script (bash and PowerShell shims), not yet
-  called by any command. It records decisions in `evidence/decisions/`, one
-  file each, never rewritten: false positives, findings mitigated
-  elsewhere, accepted risks, and gate waivers. `import-fp-review` turns an
-  fp-review file into records, copying each entry and citing the file by
-  hash. A decision's ID is a hash of its substance, so recording it again
-  is a no-op. A contradicting decision must name the one it supersedes;
-  `--supersedes` repeats, so one record can settle two decisions that a
-  merge brought together, and `list` and `INDEX.md` mark such conflicts.
-  Waivers are informational and never change a gate verdict.
-  `evidence-index --command discover` records a capability lock when the
-  L1 set changes. `INDEX.md` counts current decisions and lists the newest, `capabilities.md`
-  links them per capability, and the run log records each one. Schemas:
-  `docs/schemas/fp-decisions.schema.json`, and decision keys in the
-  frontmatter schema.
-- Evidence freshness, as warnings only. An area is `stale` when the
-  analyzed code changed in a commit since its evidence was produced, when
-  a registered external input changed, or when the evidence it was
-  derived from changed; `unknown` when that can't be told (no git, no
-  recorded commit, uncommitted changes). Without git, derived areas are
-  still checked against their upstream evidence. The code diff is limited
-  to the codebase folder and leaves out the evidence folder, `/scaffold`'s
-  writes, the root `CLAUDE.md` and `AGENTS.md`, and generated files
-  (`node_modules/`, `target/`, ...), so committing evidence or tooling
-  output never makes evidence stale; the `source_dirty` check uses the
-  same paths, and git runs with `--no-optional-locks` so a check never
-  blocks a commit. Hand-editing a file keeps its original commit and
-  input hashes, so an edit doesn't make stale evidence read as fresh.
-  External inputs are recorded with a project-relative path, or by hash
-  alone when outside the project. `index.json` records each
-  area's freshness, `INDEX.md` and the area READMEs show it (with the
-  oldest source commit), `evidence-tree --status` computes it live, and
-  `validate-evidence` adds `advisories[]` without changing its criteria
-  or exit codes. Gate verdicts are unchanged.
+- `evidence-decision` helper script (bash and PowerShell shims). It records
+  decisions in `evidence/decisions/`, one file each, never rewritten: false
+  positives, findings mitigated elsewhere, accepted risks, and gate waivers.
+  `import-fp-review` turns an fp-review file into records, copying each
+  entry and citing the file by hash. A decision's ID is a hash of its
+  substance, so recording it again is a no-op. A contradicting decision must
+  name the one it supersedes; `--supersedes` repeats, so one record can
+  settle two decisions that a merge brought together, and `list` and
+  `INDEX.md` mark such conflicts. Waivers are informational and never change
+  a gate verdict. `evidence-index --command discover` records a capability
+  lock when the L1 set changes. `INDEX.md` counts current decisions and
+  lists the newest, `capabilities.md` links them per capability, and the run
+  log records each one. Schemas: `docs/schemas/fp-decisions.schema.json`,
+  and decision keys in the frontmatter schema.
+- Evidence freshness, as warnings only. An area is `stale` when the analyzed
+  code changed in a commit since its evidence was produced, when a
+  registered external input changed, or when the evidence it was derived
+  from changed; `unknown` when that can't be told (no git, no recorded
+  commit, uncommitted changes). Without git, derived areas are still checked
+  against their upstream evidence. The code diff is limited to the codebase
+  folder and leaves out the evidence folder, `/scaffold`'s writes, the root
+  `CLAUDE.md` and `AGENTS.md`, and generated files (`node_modules/`,
+  `target/`, ...), so committing evidence or tooling output never makes
+  evidence stale; the `source_dirty` check uses the same paths, and git runs
+  with `--no-optional-locks` so a check never blocks a commit. Hand-editing
+  a file keeps its original commit and input hashes, so an edit doesn't make
+  stale evidence read as fresh. External inputs are recorded with a
+  project-relative path, or by hash alone when outside the project.
+  `index.json` records each area's freshness, `INDEX.md` and the area
+  READMEs show it (with the oldest source commit), `evidence-tree --status`
+  computes it live, and `validate-evidence` adds `advisories[]` without
+  changing its criteria or exit codes. Gate verdicts are unchanged.
 - `docs/schemas/index.schema.json`; `manifest.schema.json` gains an optional
   `navigation` object.
 
 ### Changed
+- Scripts contract: every script still prints JSON on stdout, and all but
+  two write nothing. `evidence-index` and `evidence-decision` write only
+  under the evidence folder; `evidence-index` changes no file's body except
+  to remove copied BrownKit blocks in `generate/handoff/` and, on
+  `--command finish`, to set `manifest.json` → `navigation`.
 - Commands use the new scripts. The writing commands start from the
   `evidence-tree` map, and `/enrich`, `/gate` and `/validate`, which run
   before spec-kit steps, from `evidence-tree --status` only; the eight
-  writing commands end with
-  `evidence-index --command <phase>`, whose outputs are never listed in
-  `artifacts[]`. `/assess --fp-review` imports the file as decision records
-  and applies every active decision to the catalog `status`. `/gate` adds a
-  Freshness line, lists the capability's waivers on record (and whether
-  each matches the current verdict line), and prints, never runs, the
-  `evidence-decision waive` command for a BLOCK or WARN; the verdict is
-  unchanged. `/validate` adds a Freshness note. `/finish` links its
-  `README.md` to `INDEX.md`, and `evidence-index --command finish` fills
-  `manifest.json` → `navigation`. `/generate`'s `files.txt` exclusions
-  list the `GENERATED_EXCLUDES` patterns. Every script call in the
-  commands now uses the same `scripts/bash/…` (or `scripts/powershell/…`)
-  form; `/init`, `/scan` and `/finish` used a `./.specify/` prefix.
+  writing commands end with `evidence-index --command <phase>`, whose
+  outputs are never listed in `artifacts[]`. `/assess --fp-review` imports
+  the file as decision records and applies every active decision to the
+  catalog `status`. `/gate` adds a Freshness line, lists the capability's
+  waivers on record (and whether each matches the current verdict line), and
+  prints, never runs, the `evidence-decision waive` command for a BLOCK or
+  WARN; the verdict is unchanged. `/validate` adds a Freshness note.
+  `/finish` links its `README.md` to `INDEX.md`; its acceptance gate 2 lists
+  the navigation files under `manifest.json` → `navigation`, which
+  `evidence-index --command finish` fills, never under `phases.*.artifacts`.
+  `/generate`'s `files.txt` exclusions list the `GENERATED_EXCLUDES`
+  patterns. Every script call in the commands now uses the same
+  `scripts/bash/…` (or `scripts/powershell/…`) form; `/init`, `/scan` and
+  `/finish` used a `./.specify/` prefix.
 - `/finish` acceptance criterion 13 names the five report files instead of
   `reports/*.md`, so the `reports/README.md` index is never counted as a
   report.
