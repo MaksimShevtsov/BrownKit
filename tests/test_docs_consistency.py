@@ -50,6 +50,15 @@ class ReadmeAccuracy(unittest.TestCase):
         install = self.readme.split("## Install")[1].split("## ")[0]
         self.assertIn("Continue? [y/N]", install)
 
+    def test_before_you_run_covers_secret_access_controls(self):
+        section = self.readme.split("## Before you run: keep secrets away from the agent")[1].split("## ")[0]
+        self.assertIn(".claude/settings.json", section)
+        for pat in ("Read(**/.env)", "Read(**/.env.*)", "Read(**/.envrc)"):
+            self.assertIn(pat, section)
+        self.assertIn("Bash", section)
+        self.assertIn(".github/hooks/", section)
+        self.assertIn("https://github.com/MaksimShevtsov/BrownKit/tree/main/docs/examples/agent-hooks", section)
+
 
 class ExtensionManifest(unittest.TestCase):
     def test_requires_tools_declares_python_and_git(self):

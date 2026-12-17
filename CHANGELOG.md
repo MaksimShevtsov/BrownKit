@@ -26,6 +26,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   in `manifest.schema.json`, so 1.3.0 manifests remain valid).
 - `README.md` notes the `Continue? [y/N]` prompt when installing via
   `--from`.
+- `README.md` adds a "Before you run: keep secrets away from the agent"
+  section with an example `PreToolUse` hook in `docs/examples/agent-hooks/`
+  for blocking `.env` / `.envrc` reads.
 
 ### Fixed
 - Release archives and local spec-kit installs no longer ship
