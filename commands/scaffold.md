@@ -692,7 +692,9 @@ is how Phase 2 detects an interrupted run.
 
 - `phases.scaffold.status = "completed"`.
 - `phases.scaffold.started_at` / `completed_at` set.
-- `phases.scaffold.artifacts[]` — every path from `written`.
+- `phases.scaffold.artifacts[]` — every path from `written`, plus
+  `evidence/scaffold/run-manifest.json` itself (it is never in `written`).
+  Only listed files get a recorded source commit.
 - Append to `notes[]` each `skipped` entry with its reason, and a
   `"scaffold ran in degraded mode: <missing fields>"` note when applicable.
 - After the updates above, run

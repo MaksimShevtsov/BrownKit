@@ -133,6 +133,24 @@ class PromptWiring(unittest.TestCase):
         line = line[:line.index("\n\n")]
         self.assertEqual(re.findall(r"`([^`]+)`", line)[:-1], list(el.GENERATED_EXCLUDES))
 
+    def artifacts_bullet(self, name):
+        text = section(COMMANDS[name], "# Final steps" if name != "scaffold" else "# Phase 5")
+        start = text.index("## Update `workflow.json`")
+        lines = [l for l in text[start:].split("\n\n", 2)[1].splitlines()]
+        bullets = re.split(r"\n(?=- )", "\n".join(lines))
+        return flat([b for b in bullets if "artifacts[]" in b and "evidence-index" not in b][0])
+
+    def test_finish_and_scaffold_list_every_file_they_write(self):
+        # evidence-index vouches only for listed files: a file left out
+        # reads no-provenance after a clean run.
+        finish = self.artifacts_bullet("finish")
+        for path in ("acceptance-check.md", "`README.md`", "manifest.json", "generate/handoff/"):
+            self.assertIn(path, finish)
+        self.assertIn("every file this phase wrote", finish)
+        scaffold = self.artifacts_bullet("scaffold")
+        self.assertIn("evidence/scaffold/run-manifest.json", scaffold)
+        self.assertIn("written", scaffold)
+
     def test_finish_links_index_and_fills_navigation(self):
         text = re.sub(r"\s+", " ", COMMANDS["finish"])
         self.assertIn("links to `INDEX.md`", text)

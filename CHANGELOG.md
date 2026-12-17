@@ -34,7 +34,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   - `.gitattributes`, when absent.
 
   Provenance is per file, so a later phase never re-dates earlier
-  evidence. A re-run with nothing changed rewrites nothing.
+  evidence. A re-run with nothing changed rewrites nothing. A file of the
+  phase that changed in the run but isn't in its `artifacts[]` is not
+  vouched for and is reported as "written by /X but not listed in
+  artifacts[]".
 - An append-only run log. Each `evidence-index` run appends one line to
   `evidence/log.jsonl`: what was added, modified or removed by content hash
   since the previous index, and how many stamps were skipped and warnings
@@ -96,7 +99,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `/finish` links its `README.md` to `INDEX.md`; its acceptance gate 2 lists
   the navigation files under `manifest.json` → `navigation`, which
   `evidence-index --command finish` fills, never under `phases.*.artifacts`.
-  `/generate`'s `files.txt` exclusions list the `GENERATED_EXCLUDES`
+  `/finish` and `/scaffold` list every file they write in `artifacts[]`
+  (handoff slices, `README.md`, `scaffold/run-manifest.json`), so a clean
+  run leaves no area without a recorded source commit. `/generate`'s `files.txt` exclusions list the `GENERATED_EXCLUDES`
   patterns. Every script call in the commands now uses the same
   `scripts/bash/…` (or `scripts/powershell/…`) form; `/init`, `/scan` and
   `/finish` used a `./.specify/` prefix.

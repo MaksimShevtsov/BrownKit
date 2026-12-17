@@ -819,6 +819,19 @@ def run(ev, command, now, codebase_arg=None) -> dict:
                                    "provenance of files no command vouched for this run is unknown")
 
     owned = _owned(command, files, ev, configured_dir)
+    # A file of this phase that changed in this run but that workflow.json
+    # doesn't list was most likely written by the command and left out of
+    # artifacts[] by mistake. It isn't vouched for (the list decides), but
+    # the omission is reported, because the file will read no-provenance.
+    # Without a previous index nothing can be said to have changed.
+    if not baseline and command != "adopt":
+        for p in files:
+            hits = el.lookup(p, evidence_dir="")
+            if hits and hits[0].phase == command and p not in owned:
+                before = prev_files.get(p)
+                if before is None or before.get("hash") != hashes[p]:
+                    summary["warnings"].append(f"{p}: written by /{command} but not listed in artifacts[]; "
+                                               "its provenance is not recorded")
     entries, matches = {}, {}
     for p in files:
         hits = el.lookup(p, evidence_dir="")

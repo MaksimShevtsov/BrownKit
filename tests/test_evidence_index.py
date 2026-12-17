@@ -220,6 +220,46 @@ class Provenance(Project):
         self.assertEqual(results[0], results[1])
         self.assertEqual(results[0], results[2])
 
+    def unlisted_warnings(self, summary):
+        return [w for w in summary["warnings"] if "not listed in artifacts[]" in w]
+
+    def test_changed_but_unlisted_file_is_reported(self):
+        self.index("report", NOW_A)
+        commit_a = self.entries()["reports/dev-report.md"]["source_commit"]
+        (self.root / "src" / "app.py").write_text("print(5)\n")
+        self.commit("next")
+        self.put({"reports/dev-report.md": "# Dev report\n\nrewritten\n",
+                  "reports/stakeholder-report.md": "# Stakeholder report\n\nrewritten\n",
+                  "workflow.json": json.dumps(
+                      {"phases": {"report": {"status": "completed",
+                                             "artifacts": ["reports/stakeholder-report.md"]}}})})
+        summary = self.index("report", NOW_B)
+        self.assertEqual(self.unlisted_warnings(summary),
+                         ["reports/dev-report.md: written by /report but not listed in artifacts[]; "
+                          "its provenance is not recorded"])
+        self.assertEqual(self.entries()["reports/dev-report.md"]["source_commit"], commit_a)  # not vouched
+
+    def test_unchanged_unlisted_file_is_a_partial_run(self):
+        self.index("report", NOW_A)
+        self.put({"reports/stakeholder-report.md": "# Stakeholder report\n\nrewritten\n",
+                  "workflow.json": json.dumps(
+                      {"phases": {"report": {"status": "completed",
+                                             "artifacts": ["reports/stakeholder-report.md"]}}})})
+        self.assertEqual(self.unlisted_warnings(self.index("report", NOW_B)), [])
+
+    def test_no_report_without_a_previous_index(self):
+        self.put({"workflow.json": json.dumps(
+            {"phases": {"report": {"status": "completed", "artifacts": ["reports/stakeholder-report.md"]}}})})
+        self.assertEqual(self.unlisted_warnings(self.index("report", NOW_A)), [])
+
+    def test_other_phases_files_are_not_reported(self):
+        self.index("discover", NOW_A)
+        self.put({"discovery/candidates.md": "# Candidates\n\nedited\n",
+                  "workflow.json": json.dumps(
+                      {"phases": {"report": {"status": "completed",
+                                             "artifacts": ["reports/stakeholder-report.md"]}}})})
+        self.assertEqual(self.unlisted_warnings(self.index("report", NOW_B)), [])
+
     def test_evidence_writes_do_not_make_the_code_dirty(self):
         self.index("discover", NOW_A)
         self.assertFalse(self.entries()["discovery/domain-model.md"]["source_dirty"])

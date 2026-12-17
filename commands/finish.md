@@ -225,8 +225,11 @@ files it does not own must not appear in the evidence manifest.
 
 - `phases.finish.status = "completed"`.
 - `phases.finish.started_at` / `completed_at` set.
-- `artifacts[]` — acceptance-check file, manifest, every handoff bundle
-  README.
+- `artifacts[]` — every file this phase wrote: `acceptance-check.md`,
+  `README.md`, `manifest.json`, and every file under `generate/handoff/`
+  (bundle READMEs, capability copies, slices, `risk-overview.json`,
+  `open-questions.md`, `shared/`, `handoff-conflicts.md`). Only listed
+  files get a recorded source commit.
 - After the updates above, run
   `scripts/bash/evidence-index.sh --command finish` (PowerShell:
   `scripts/powershell/evidence-index.ps1`); do not list its outputs in
