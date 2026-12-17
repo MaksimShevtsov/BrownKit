@@ -32,6 +32,9 @@ context (current spec title, task, or branch name).
 
 # Preconditions
 
+- Check the evidence first, without loading the whole tree: run
+  `scripts/bash/evidence-tree.sh --status --format text` (PowerShell:
+  `scripts/powershell/evidence-tree.ps1`; add `--area <name>` for one area).
 - The capability in scope is matched and confirmed (Phase 1).
 
 Unlike earlier commands, `/gate` does not stop when `/assess` has not run.
@@ -86,7 +89,16 @@ BROWNKIT-GATE v1 BC-007 NOT-ASSESSED reason=assess-not-run
 1. Quote the script's `verdict_line` **verbatim** — first line of the
    Verdict section, character for character. Do not restate, summarize, or
    recompute it.
-2. Render the detail tables from the payload's `inputs` — nothing else:
+2. **Freshness.** From the `evidence-tree.sh --status` output of the
+   Preconditions, copy under the verdict line the lines for `security`,
+   `qa` and `risk` that are not `collected` (e.g. `stale; inputs-changed:
+   3 files since …`). Omit when all three are collected.
+3. **Waivers on record.** Run `scripts/bash/evidence-decision.sh
+   list --kind gate-waiver --capability BC-NNN --state active` (read-only).
+   For each waiver, say whether its `verdict_line` equals the current
+   verdict line character for character, or waives an older verdict. For
+   an older one, quote its line: it no longer matches what the gate prints.
+4. Render the detail tables from the payload's `inputs` — nothing else:
    - **Open Vulnerabilities** — `confirmed_open` and `probable_open`:
      id | classification | title | location (`file:lines`) | remediation hint.
    - **Already Reviewed** — `accepted`: items whose `status` is
@@ -100,7 +112,13 @@ BROWNKIT-GATE v1 BC-007 NOT-ASSESSED reason=assess-not-run
      `file:line` and a seam recommendation.
    - **Degraded inputs** — every `degraded[]` entry: name what was missing
      and how it changed the verdict.
-3. A gate that recomputes the verdict is not a gate — it is drift. If the
+5. For `BLOCK` or `WARN`, print (never run) the command that records a
+   waiver, for the user to run if they accept the risk:
+   `scripts/bash/evidence-decision.sh waive --capability BC-NNN
+   --verdict-line "<verdict line, verbatim>" --decided-by "<role>" --reason
+   "<why>"` (PowerShell: `scripts/powershell/evidence-decision.ps1`).
+6. Freshness and waivers are context: neither changes the verdict.
+7. A gate that recomputes the verdict is not a gate — it is drift. If the
    script output and your reading of the evidence disagree, quote the
    verdict line anyway and surface the discrepancy to the user; do not
    silently substitute your own classification.
@@ -119,6 +137,12 @@ Present the gate result inline. No files are written.
 ```
 {verdict_line — quoted verbatim from the gate-verdict script}
 ```
+Freshness: {evidence-tree --status lines for security / qa / risk that are not collected}
+(omit when all are collected)
+
+### Waivers on Record
+{each active gate-waiver: id | decided_by | matches the current verdict line, or waives an older verdict (quoted)}
+(empty if none)
 
 ### Open Vulnerabilities
 {table from inputs.confirmed_open + inputs.probable_open:
@@ -143,6 +167,9 @@ items, listed for transparency, not re-raised}
 
 ### Degraded Inputs
 {degraded[] entries — only present when inputs were missing}
+
+### Record a Waiver  *(BLOCK or WARN only)*
+{the printed `evidence-decision waive` command; never run it}
 ````
 
 If the verdict is `PASS`, stay brief — the quoted verdict line plus a
@@ -162,6 +189,9 @@ before spec-kit continues.
 4. Already-reviewed findings (`false_positive` / `mitigated_elsewhere` /
    `accepted_risk`) are listed separately — not re-raised as blockers.
 5. Every `degraded[]` entry from the payload is surfaced, not hidden.
-6. No files are written to the evidence tree.
-7. In `--strict` mode, `BLOCK` and `NOT-ASSESSED` halt the workflow before
+6. No files are written to the evidence tree; the waiver command is printed,
+   never run.
+7. Freshness and waivers on record are shown when present and never change
+   the verdict.
+8. In `--strict` mode, `BLOCK` and `NOT-ASSESSED` halt the workflow before
    returning.

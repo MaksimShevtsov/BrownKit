@@ -27,6 +27,10 @@ relative to the report file (which lives in `evidence/reports/`). Security
 artifacts link as `../security/...`. Every conclusion is one click from raw
 evidence.
 
+Last step: `evidence-index --command report` refreshes `index.json`,
+`INDEX.md`, the area `README.md`s and the run log; see
+[`scripts/README.md`](../../scripts/README.md).
+
 ## Gates
 
 6 acceptance gates. Most important: no broken source links, SDET report's

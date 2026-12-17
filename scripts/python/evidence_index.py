@@ -17,7 +17,11 @@ It writes only under the evidence dir:
 - one line appended to `log.jsonl` (never rewritten), and `log.md`
   re-rendered from it;
 - with `--command discover`, a `capability-lock` decision record in
-  `decisions/` when the locked L1 set differs from the latest lock.
+  `decisions/` when the locked L1 set differs from the latest lock;
+- with `--command finish`, the `navigation` key of `manifest.json`, which
+  /finish writes: every other key is kept, and the file is rewritten only
+  when that value changes. Apart from that key and the BrownKit blocks
+  removed from `generate/handoff/`, no file's body is ever changed.
 
 Provenance is per file. `--command X` vouches only for the files X wrote: the
 registry entries of phase X, narrowed to `workflow.json` ->
@@ -677,6 +681,42 @@ def capability_lock(ev, now, version, source):
     return record
 
 
+# --- manifest.navigation ----------------------------------------------------------
+
+def manifest_navigation(files) -> dict:
+    """The `navigation` object of manifest.json: the files evidence-index
+    generates, which no phase writes, so they never belong in
+    `phases.*.artifacts`. The paths are fixed, apart from the decision
+    records that exist now."""
+    decisions = []
+    for p in files:
+        hits = el.lookup(p, evidence_dir="")
+        if hits and hits[0].phase == el.DECISION_PHASE:
+            decisions.append(p)
+    return {"index": "INDEX.md", "machine_index": "index.json", "capabilities": "capabilities.md",
+            "log": "log.jsonl", "decisions": sorted(decisions),
+            "area_indexes": sorted(f"{area}/README.md" for area in el.AREAS)}
+
+
+def update_manifest(ev, files):
+    """Set manifest.json -> navigation, on /finish (which writes the
+    manifest). Every other key is kept; the file is rewritten only when the
+    value differs, so a re-run leaves it byte-identical. "absent" when there
+    is no manifest, "unreadable" when it isn't a JSON object."""
+    path = _full(ev, "manifest.json")
+    if not os.path.exists(path):
+        return "absent"
+    manifest = _load_json(path)
+    if not isinstance(manifest, dict):
+        return "unreadable"
+    nav = manifest_navigation(files)
+    if manifest.get("navigation") == nav:
+        return "unchanged"
+    manifest["navigation"] = nav
+    el._write_atomic(path, (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    return "written"
+
+
 # --- the run -------------------------------------------------------------------
 
 def _external_inputs(ev, root):
@@ -761,6 +801,11 @@ def run(ev, command, now, codebase_arg=None) -> dict:
             summary["decisions_recorded"].append(lock["id"])
 
     files = evidence_files(ev)
+    # Before hashing, so index.json records the manifest as it is left.
+    if command == "finish":
+        summary["manifest_navigation"] = update_manifest(ev, files)
+        if summary["manifest_navigation"] == "unreadable":
+            summary["warnings"].append("manifest.json is not a JSON object; its navigation key was not written")
     hashes = {p: el.content_hash(_full(ev, p), el.strips_frontmatter(p, evidence_dir="")) for p in files}
 
     previous = _load_json(_full(ev, "index.json"))

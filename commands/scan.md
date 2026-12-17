@@ -40,6 +40,9 @@ still recorded as `not-collected`.
 
 # Preconditions
 
+- Map the evidence first: run `scripts/bash/evidence-tree.sh --format text`
+  (PowerShell: `scripts/powershell/evidence-tree.ps1`) and open only what it
+  points to.
 - `evidence/context.json` and `evidence/workflow.json` exist.
 - `workflow.json.phases.init.status == "completed"`.
 - If these are not true, instruct the user to run `speckit.brownkit.init`
@@ -229,7 +232,7 @@ top duplicates for `/discover` to resolve.
 **Credential storage** — prefer the helper over manual regex scanning:
 
 ```bash
-./.specify/scripts/bash/find-secrets.sh --root ./
+scripts/bash/find-secrets.sh --root ./
 ```
 
 Returns JSON findings with `file`, `line`, `pattern`, `confidence` (HIGH /
@@ -258,7 +261,7 @@ Output: `evidence/security/signals/ss1-static.json`.
 **Preferred**: enumerate manifests with the helper:
 
 ```bash
-./.specify/scripts/bash/list-manifests.sh --root ./
+scripts/bash/list-manifests.sh --root ./
 ```
 
 Returns a list of `{ language, path, size_bytes, sha1 }` entries. Use the
@@ -362,7 +365,7 @@ Output: `evidence/qa/test-inventory.json`.
   uniform per-package / per-file JSON:
 
   ```bash
-  ./.specify/scripts/bash/parse-coverage.sh --report <path> [--format jacoco|cobertura|istanbul|gocover|auto]
+  scripts/bash/parse-coverage.sh --report <path> [--format jacoco|cobertura|istanbul|gocover|auto]
   ```
 
   Supported: JaCoCo XML, Cobertura XML (incl. coverlet), Istanbul
@@ -465,6 +468,9 @@ Write `evidence/qa/qa-signals.json` — aggregated index keyed by source
 - `phases.scan.started_at` / `completed_at` set.
 - `phases.scan.artifacts[]` = list of every file written under `evidence/`.
 - Append to `notes[]` every `not-collected` section with its reason.
+- After the updates above, run `scripts/bash/evidence-index.sh --command scan`
+  (PowerShell: `scripts/powershell/evidence-index.ps1`); do not list its
+  outputs in `artifacts[]`.
 
 ## Summarize to the user
 

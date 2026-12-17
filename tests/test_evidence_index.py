@@ -613,5 +613,63 @@ class Schemas(Project):
             self.assertIn(name, row)
 
 
+
+class ManifestNavigation(Project):
+    """/finish writes manifest.json; evidence-index --command finish fills its
+    navigation key, so no command lists the generated files as artifacts."""
+
+    MANIFEST = {"schema_version": "1.0", "generated_at": NOW_A,
+                "phases": {"init": {"status": "completed", "artifacts": ["context.json"]}},
+                "acceptance": {"total": 14, "passed": 14, "failed": [], "n/a": []}, "teams": []}
+
+    def setUp(self):
+        super().setUp()
+        self.put({"manifest.json": json.dumps(self.MANIFEST, indent=2)})
+
+    def manifest(self):
+        return json.loads(self.read("manifest.json"))
+
+    def test_finish_fills_navigation_and_keeps_the_rest(self):
+        self.index("finish")
+        manifest = self.manifest()
+        nav = manifest.pop("navigation")
+        self.assertEqual(manifest, self.MANIFEST)
+        self.assertEqual((nav["index"], nav["machine_index"], nav["capabilities"], nav["log"]),
+                         ("INDEX.md", "index.json", "capabilities.md", "log.jsonl"))
+        self.assertEqual(nav["area_indexes"], sorted(f"{a}/README.md" for a in el.AREAS))
+        for path in [nav["index"], nav["machine_index"], nav["log"], *nav["area_indexes"]]:
+            self.assertTrue((self.ev / path).exists(), path)
+        schema = json.loads((ROOT / "docs/schemas/manifest.schema.json").read_text())["properties"]["navigation"]
+        self.assertLessEqual(set(nav), set(schema["properties"]))
+        self.assertEqual(json.loads(self.read("index.json"))["files"]["manifest.json"]["hash"],
+                         el.content_hash(str(self.ev / "manifest.json")))
+
+    def test_decision_records_are_listed(self):
+        self.put({"discovery/l1-capabilities.md": BASE["discovery/l1-capabilities.md"]})
+        self.index("discover")
+        self.index("finish")
+        decisions = self.manifest()["navigation"]["decisions"]
+        self.assertTrue(decisions)
+        self.assertTrue(all(d.startswith("decisions/") and (self.ev / d).exists() for d in decisions))
+
+    def test_rerun_is_byte_identical(self):
+        self.index("finish")
+        before = {p: self.read(p) for p in ("manifest.json", "index.json")}
+        self.index("finish")
+        self.assertEqual({p: self.read(p) for p in before}, before)
+
+    def test_only_finish_touches_the_manifest(self):
+        text = self.read("manifest.json")
+        for command in ("discover", "report", "adopt"):
+            self.index(command)
+        self.assertEqual(self.read("manifest.json"), text)
+
+    def test_unreadable_manifest_is_left_alone(self):
+        self.put({"manifest.json": "[1, 2]"})
+        summary = self.index("finish")
+        self.assertEqual(self.read("manifest.json"), "[1, 2]")
+        self.assertTrue([w for w in summary["warnings"] if "manifest.json" in w])
+
+
 if __name__ == "__main__":
     unittest.main()

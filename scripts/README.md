@@ -20,9 +20,12 @@ appended to `log.jsonl` per run (the file is never rewritten), `log.md`
 rendered from that log, and a
 BrownKit frontmatter block at the top of the markdown files the command
 owns (see [`docs/schemas/frontmatter.md`](../docs/schemas/frontmatter.md)).
-It never changes a file's body. Its only body edit is in
-`generate/handoff/`, where it removes a BrownKit block that was copied
-along with a parent file. A re-run with nothing changed rewrites nothing
+It never changes a file's body, with two exceptions: in
+`generate/handoff/` it removes a BrownKit block that was copied along with
+a parent file, and with `--command finish` it sets `manifest.json` →
+`navigation` (the generated files, which no phase lists as artifacts),
+keeping every other key and rewriting the file only when that value
+changes. A re-run with nothing changed rewrites nothing
 except the run log, which records that the run happened. On a merge conflict in any file it generates, take either side and re-run
 it. With `--command discover` it also records a `capability-lock` decision
 when the locked L1 set differs from the latest lock.
@@ -104,9 +107,9 @@ make it read as fresh; re-run its command to re-derive it.
 | `git-churn` | `/discover` (D6a) / `/assess` | Per-file commits over a window, normalized to repo median, tiered `high/medium/low`. |
 | `validate-evidence` | `/finish` | Mechanical portion of the 14-point acceptance check. |
 | `gate-verdict` | `/gate` (hook) | Deterministic `PASS / WARN / BLOCK / NOT-ASSESSED` verdict for one capability from the `/assess` evidence tree; emits the canonical `BROWNKIT-GATE v1` verdict line the hook quotes verbatim. |
-| `evidence-tree` | people; not yet called by a command | Read-only map of the evidence folder by area: each registered artifact as `collected` or `not-collected (run /<phase>)`, plus any `unregistered` file. `--outline` shows a file's headings (markdown) or top-level keys (JSON); `--status` gives per-area counts and live freshness (see Freshness above). Descriptions come from the artifact registry in `python/evidence_lib.py`, never from document headings. |
-| `evidence-index` | people; not yet called by a command | Rebuilds the navigation layer after a writing command: `index.json` (per-file hash, provenance, inputs), `INDEX.md`, area `README.md`s, `capabilities.md`, and frontmatter on the command's own markdown. `--command <phase>` vouches only for that phase's files; `--command adopt` stamps every eligible file without vouching for a commit. |
-| `evidence-decision` | people; not yet called by a command | Records decisions as files in `decisions/`: `record` (false positive, mitigated elsewhere, accepted risk on one finding), `waive` (one gate BLOCK/WARN line), `import-fp-review` (an fp-review file, see [`fp-decisions.schema.json`](../docs/schemas/fp-decisions.schema.json)), and `list` with each decision's state (active, superseded, expired) and any conflicts. |
+| `evidence-tree` | every command (Preconditions); `/gate` and `/validate` (`--status`) | Read-only map of the evidence folder by area: each registered artifact as `collected` or `not-collected (run /<phase>)`, plus any `unregistered` file. `--outline` shows a file's headings (markdown) or top-level keys (JSON); `--status` gives per-area counts and live freshness (see Freshness above). Descriptions come from the artifact registry in `python/evidence_lib.py`, never from document headings. |
+| `evidence-index` | last step of `/init`, `/scan`, `/discover`, `/report`, `/assess`, `/generate`, `/scaffold`, `/finish` | Rebuilds the navigation layer after a writing command: `index.json` (per-file hash, provenance, inputs), `INDEX.md`, area `README.md`s, `capabilities.md`, and frontmatter on the command's own markdown. `--command <phase>` vouches only for that phase's files; `--command adopt` stamps every eligible file without vouching for a commit. `--command finish` also fills `manifest.json` → `navigation`. |
+| `evidence-decision` | `/assess` (`import-fp-review`, `list`); `/gate` (`list`; prints `waive` for the user) | Records decisions as files in `decisions/`: `record` (false positive, mitigated elsewhere, accepted risk on one finding), `waive` (one gate BLOCK/WARN line), `import-fp-review` (an fp-review file, see [`fp-decisions.schema.json`](../docs/schemas/fp-decisions.schema.json)), and `list` with each decision's state (active, superseded, expired) and any conflicts. |
 | `check-prompt-refs` | repo maintenance | Verify every `context.json → path` reference in `commands/*.md` resolves against `context.schema.json`. Python only — no shims. |
 
 ## Invocation examples

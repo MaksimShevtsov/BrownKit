@@ -27,6 +27,9 @@ a plausible one.
 
 # Preconditions
 
+- Map the evidence first: run `scripts/bash/evidence-tree.sh --format text`
+  (PowerShell: `scripts/powershell/evidence-tree.ps1`) and open only what it
+  points to.
 - `workflow.json.phases.generate.status == "completed"`.
 - `evidence/generate/capability-contexts/` exists with at least one
   `BC-NNN/` package.
@@ -692,6 +695,10 @@ is how Phase 2 detects an interrupted run.
 - `phases.scaffold.artifacts[]` — every path from `written`.
 - Append to `notes[]` each `skipped` entry with its reason, and a
   `"scaffold ran in degraded mode: <missing fields>"` note when applicable.
+- After the updates above, run
+  `scripts/bash/evidence-index.sh --command scaffold` (PowerShell:
+  `scripts/powershell/evidence-index.ps1`); do not list its outputs in
+  `artifacts[]` or the run manifest.
 
 ## Summarize to the user
 

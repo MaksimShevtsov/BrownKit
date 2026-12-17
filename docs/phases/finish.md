@@ -23,6 +23,12 @@ bounded-context ownership.
   `evidence/manifest.json` — a single machine-readable index for dashboards
   and CI.
 
+Last step: `evidence-index --command finish` refreshes `index.json`,
+`INDEX.md`, the area `README.md`s and the run log; see
+[`scripts/README.md`](../../scripts/README.md). It also fills
+`manifest.json` → `navigation` and removes copied BrownKit frontmatter
+from the handoff bundles.
+
 ## Gates
 
 6 acceptance gates. Most important: `acceptance-check.md` lists all 14

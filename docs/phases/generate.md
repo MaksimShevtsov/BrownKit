@@ -21,6 +21,10 @@ bounded scope. Scope first, then analyze.
   phases ran). 8-section template; unresolved items land in `§8 Open
   Questions`, never silently omitted.
 
+Last step: `evidence-index --command generate` refreshes `index.json`,
+`INDEX.md`, the area `README.md`s and the run log; see
+[`scripts/README.md`](../../scripts/README.md).
+
 ## Gates
 
 6 acceptance gates. Most important: every `files.txt` contains only

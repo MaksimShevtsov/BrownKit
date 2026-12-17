@@ -13,7 +13,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   doesn't know show as `unregistered`. `--outline` lists a file's headings
   or top-level JSON keys; `--status` gives per-area counts. A missing or
   empty evidence folder exits 0 with `not initialized`.
-- Provenance primitives in `evidence_lib.py`, not yet called by any command:
+- Provenance primitives in `evidence_lib.py`:
   - a BrownKit frontmatter block for BrownKit's own markdown (a restricted
     YAML subset with a stdlib parser and emitter), defined in
     `docs/schemas/frontmatter.md` and `frontmatter.schema.json`;
@@ -25,8 +25,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
   Tests show that a block on the stamped markdown leaves the gate verdict
   and all 14 acceptance criteria unchanged.
-- `evidence-index` helper script (bash and PowerShell shims), not yet called
-  by any command. It rebuilds the navigation layer of the evidence folder:
+- `evidence-index` helper script (bash and PowerShell shims). It rebuilds
+  the navigation layer of the evidence folder:
   - `index.json`, with a content hash, provenance and inputs per file;
   - `INDEX.md`, one `README.md` per area, and `capabilities.md` (one row
     per L1 capability, linked across areas, with per-capability gaps);
@@ -80,6 +80,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `navigation` object.
 
 ### Changed
+- Commands use the new scripts. The writing commands start from the
+  `evidence-tree` map, and `/enrich`, `/gate` and `/validate`, which run
+  before spec-kit steps, from `evidence-tree --status` only; the eight
+  writing commands end with
+  `evidence-index --command <phase>`, whose outputs are never listed in
+  `artifacts[]`. `/assess --fp-review` imports the file as decision records
+  and applies every active decision to the catalog `status`. `/gate` adds a
+  Freshness line, lists the capability's waivers on record (and whether
+  each matches the current verdict line), and prints, never runs, the
+  `evidence-decision waive` command for a BLOCK or WARN; the verdict is
+  unchanged. `/validate` adds a Freshness note. `/finish` links its
+  `README.md` to `INDEX.md`, and `evidence-index --command finish` fills
+  `manifest.json` → `navigation`. `/generate`'s `files.txt` exclusions
+  list the `GENERATED_EXCLUDES` patterns. Every script call in the
+  commands now uses the same `scripts/bash/…` (or `scripts/powershell/…`)
+  form; `/init`, `/scan` and `/finish` used a `./.specify/` prefix.
 - `/finish` acceptance criterion 13 names the five report files instead of
   `reports/*.md`, so the `reports/README.md` index is never counted as a
   report.

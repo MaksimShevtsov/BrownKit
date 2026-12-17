@@ -24,6 +24,9 @@ code alone, **FLAG** — do not guess.
 
 # Preconditions
 
+- Map the evidence first: run `scripts/bash/evidence-tree.sh --format text`
+  (PowerShell: `scripts/powershell/evidence-tree.ps1`) and open only what it
+  points to.
 - `evidence/workflow.json.phases.scan.status == "completed"`.
 - `evidence/discovery/candidates.md` exists with ≥1 candidate.
 - Signal files from `/scan` exist (or are present as `not-collected` stubs).
@@ -433,6 +436,10 @@ Output: `evidence/discovery/blueprint-comparison.md`
 - `artifacts[]` — every file written in this phase.
 - Append to `notes[]` any L1 locked with unresolved `OWNERSHIP_CONFLICT`
   or any D8 `MISSING` items that need stakeholder input.
+- After the updates above, run
+  `scripts/bash/evidence-index.sh --command discover` (PowerShell:
+  `scripts/powershell/evidence-index.ps1`); do not list its outputs in
+  `artifacts[]`.
 
 ## Summarize to the user
 

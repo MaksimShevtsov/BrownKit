@@ -56,6 +56,10 @@ single-source depth.
   `coverage/coverage-map.json`, `testability/testability-findings.json`,
   `environments/environment-map.json`, `ci-map.json`, `flaky-tests.json`
 
+Last step: `evidence-index --command scan` refreshes `index.json`,
+`INDEX.md`, the area `README.md`s and the run log; see
+[`scripts/README.md`](../../scripts/README.md).
+
 ## Gates
 
 6 acceptance gates. Most important: candidate count in range, every

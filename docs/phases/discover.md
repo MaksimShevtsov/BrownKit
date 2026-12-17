@@ -28,6 +28,11 @@ blueprint comparison.
 - **D8** — Industry blueprint comparison (BIAN / TM Forum / ACORD / HL7 /
   ARTS / APQC). `MISSING` is context, not validation failure.
 
+Last step: `evidence-index --command discover` refreshes `index.json`,
+`INDEX.md`, the area `README.md`s and the run log; see
+[`scripts/README.md`](../../scripts/README.md). It also records a
+`capability-lock` decision when the locked L1 set changes.
+
 ## Gates
 
 8 acceptance gates. Most important: every candidate has a recorded D2

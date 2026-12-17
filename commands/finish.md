@@ -25,6 +25,9 @@ You do not generate new analysis. You verify, assemble, and hand off.
 
 # Preconditions
 
+- Map the evidence first: run `scripts/bash/evidence-tree.sh --format text`
+  (PowerShell: `scripts/powershell/evidence-tree.ps1`) and open only what it
+  points to.
 - `workflow.json.phases.discover.status == "completed"`.
 
 Capture optional-phase flags:
@@ -46,7 +49,7 @@ exactly which phases were skipped.
 for the `needs-review` items it flags:
 
 ```bash
-./.specify/scripts/bash/validate-evidence.sh --evidence-dir evidence [--strict]
+scripts/bash/validate-evidence.sh --evidence-dir evidence [--strict]
 ```
 
 The helper returns JSON with `pass | fail | needs-review | n/a` per
@@ -182,7 +185,8 @@ single team bundle):
 - Ensure every subdirectory has either real content or a `.gitkeep`.
 - Emit `evidence/README.md` — a single entry point listing every produced
   artifact with a one-line description (auto-generated from
-  `workflow.json.phases.*.artifacts`).
+  `workflow.json.phases.*.artifacts`). Its first line links to `INDEX.md`,
+  the generated map of the whole tree.
 - Emit `evidence/manifest.json` — machine-readable index:
 
   ```json
@@ -223,6 +227,10 @@ files it does not own must not appear in the evidence manifest.
 - `phases.finish.started_at` / `completed_at` set.
 - `artifacts[]` — acceptance-check file, manifest, every handoff bundle
   README.
+- After the updates above, run
+  `scripts/bash/evidence-index.sh --command finish` (PowerShell:
+  `scripts/powershell/evidence-index.ps1`); do not list its outputs in
+  `artifacts[]`.
 
 ## Summarize to the user
 
@@ -253,7 +261,11 @@ files it does not own must not appear in the evidence manifest.
 1. `acceptance-check.md` exists and lists every one of the 14 criteria
    with `pass | fail | n/a`.
 2. `manifest.json` exists, validates against the sketch schema, and lists
-   every artifact currently present under `evidence/`.
+   every artifact currently present under `evidence/`. The navigation files
+   (`INDEX.md`, `index.json`, area `README.md`s, `capabilities.md`, the run
+   log, `decisions/`) are listed under `navigation`, never under
+   `phases.*.artifacts`. Check this gate after `evidence-index --command
+   finish` has run: that run fills `navigation`.
 3. Every team bundle has a `README.md` and at least one capability
    subdirectory (or is marked `unassigned` with a warning).
 4. No report contains a broken `*Source: ...*` link after Part B.

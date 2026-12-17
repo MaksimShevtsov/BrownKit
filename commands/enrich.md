@@ -27,6 +27,9 @@ context (current spec title, task description, or branch name).
 
 # Preconditions
 
+- Check the evidence first, without loading the whole tree: run
+  `scripts/bash/evidence-tree.sh --status --format text` (PowerShell:
+  `scripts/powershell/evidence-tree.ps1`; add `--area <name>` for one area).
 - `workflow.json.phases.discover.status == "completed"`.
 - `evidence/discovery/domain-model.md` and `evidence/discovery/l1-capabilities.md` exist.
 
