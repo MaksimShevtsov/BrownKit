@@ -23,8 +23,18 @@ Modes:
                      (collected, stale or unknown; see evidence_freshness),
                      the reason, the oldest source commit, and the changed
                      paths behind it (count plus the first 5)
+  --source-state     whether the analyzed code has uncommitted changes:
+                     `{"commit", "dirty", "file_count", "files"}` (the first
+                     20 paths). `dirty` means exactly what `source_dirty`
+                     means in index.json: the same codebase folder and the
+                     same exclusions (the evidence dir, /scaffold's writes,
+                     `.specify/`, spec-kit's `speckit.*` command files,
+                     generated folders), so BrownKit's and spec-kit's own
+                     files never count. `dirty` is null when git status
+                     fails; `commit` is "none" outside a git work tree.
+                     Works before /init too.
 
-Writes nothing, anywhere (`--status` runs read-only git commands). A missing or empty evidence dir is not an error:
+Writes nothing, anywhere (`--status` and `--source-state` run read-only git commands). A missing or empty evidence dir is not an error:
 the tool exits 0 and reports `not initialized`, so hooks that run before
 /init don't fail. Stdlib only; Python >= 3.9.
 """
@@ -378,6 +388,36 @@ def render_outline_text(outline: dict) -> str:
 
 # --- CLI -------------------------------------------------------------------
 
+SOURCE_FILES_CAP = 20
+
+
+def build_source_state(evidence_dir: str) -> dict:
+    """The analyzed code's commit and uncommitted changes, as evidence-index
+    records them (see the module docstring)."""
+    codebase, _, root = el.context_paths(evidence_dir)
+    scope = ef.scope(codebase, root, evidence_dir)
+    source = el.source_state(codebase, exclude=[evidence_dir], scope=scope)
+    files = ef.uncommitted(scope) if source.get("dirty") and scope is not None else []
+    return {"commit": source["commit"], "dirty": source["dirty"],
+            "file_count": len(files), "files": files[:SOURCE_FILES_CAP]}
+
+
+def render_source_state_text(state: dict) -> str:
+    if state["commit"] == "none":
+        return "source: not in a git work tree (no commit to reproduce from)\n"
+    if state["dirty"] is None:
+        return f"source: commit {state['commit']}, git status failed (uncommitted changes unknown)\n"
+    if not state["dirty"]:
+        return f"source: commit {state['commit']}, no uncommitted changes\n"
+    if not state["files"]:
+        return f"source: commit {state['commit']}, uncommitted changes (file list unavailable)\n"
+    lines = [f"source: commit {state['commit']}, {state['file_count']} file(s) with uncommitted changes"]
+    lines += [f"  {p}" for p in state["files"]]
+    if state["file_count"] > len(state["files"]):
+        lines.append(f"  ... and {state['file_count'] - len(state['files'])} more")
+    return "\n".join(lines) + "\n"
+
+
 def main(argv=None) -> int:
     # A Windows console may use cp1251/cp866 etc.; a non-ASCII heading would
     # then raise UnicodeEncodeError. Always write UTF-8 instead.
@@ -393,6 +433,8 @@ def main(argv=None) -> int:
                       help="markdown headings / JSON top-level keys of a file or an area's files")
     mode.add_argument("--status", action="store_true",
                       help="per area: collected / not-collected, and freshness (stale / unknown) with the reason")
+    mode.add_argument("--source-state", action="store_true",
+                      help="the analyzed code's commit and uncommitted changes (as index.json's source_dirty)")
     args = parser.parse_args(argv)
     if args.depth is not None and args.depth < 1:
         parser.error("--depth must be >= 1")
@@ -403,6 +445,14 @@ def main(argv=None) -> int:
             sys.stdout.write("\n")
         else:
             sys.stdout.write(text)
+
+    if args.source_state:
+        # Before /init too: /scan's preflight asks it, and the answer
+        # concerns the code, not the evidence.
+        state = build_source_state(args.evidence_dir)
+        emit({"initialized": _is_initialized(args.evidence_dir), "source": state},
+             render_source_state_text(state))
+        return 0
 
     if not _is_initialized(args.evidence_dir):
         emit({"initialized": False, "evidence_dir": args.evidence_dir,

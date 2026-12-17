@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts" / "python"))
@@ -353,6 +354,166 @@ class BashShim(Base):
             capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertRegex(proc.stdout, r"(?m)^discovery +unknown .*; not-a-git-repo$")
+
+
+def _git(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True).stdout
+
+
+@unittest.skipUnless(shutil.which("git"), "git not available")
+class SourceStateMode(unittest.TestCase):
+    """`--source-state`: uncommitted changes in the analyzed code, with
+    BrownKit's own files left out, as index.json's source_dirty."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="brownkit-source-")).resolve()
+        self.ev = self.root / "evidence"
+        self.write("src/app.py", "print(1)\n")
+        self.write("evidence/context.json", json.dumps({"project": {"codebase_path": "./"},
+                                                        "evidence_dir": "evidence"}))
+        self.write("evidence/workflow.json", json.dumps({"phases": {}}))
+        _git(self.root, "init", "-q")
+        _git(self.root, "config", "user.email", "t@example.invalid")
+        _git(self.root, "config", "user.name", "t")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "init")
+
+    def tearDown(self):
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def run_cli(self, *extra):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = et.main(["--evidence-dir", str(self.ev), "--source-state", *extra])
+        self.assertEqual(code, 0)
+        return out.getvalue()
+
+    def state(self):
+        return json.loads(self.run_cli())
+
+    def index_source(self):
+        import evidence_index as ei
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = ei.main(["--command", "report", "--evidence-dir", str(self.ev), "--now", "2026-12-17T00:00:00Z"])
+        self.assertEqual(code, 0)
+        return json.loads(out.getvalue())["source"]
+
+    def test_clean(self):
+        payload = self.state()
+        self.assertTrue(payload["initialized"])
+        self.assertEqual(payload["source"]["dirty"], False)
+        self.assertEqual(payload["source"]["files"], [])
+        self.assertEqual(payload["source"]["commit"], _git(self.root, "rev-parse", "HEAD").strip()[:12])
+        self.assertIn("no uncommitted changes", self.run_cli("--format", "text"))
+
+    def test_modified_and_untracked_source_files(self):
+        self.write("src/app.py", "print(2)\n")
+        self.write("src/new.py", "x = 1\n")
+        source = self.state()["source"]
+        self.assertEqual((source["dirty"], source["file_count"]), (True, 2))
+        self.assertEqual(source["files"], ["src/app.py", "src/new.py"])
+        text = self.run_cli("--format", "text")
+        self.assertIn("2 file(s) with uncommitted changes", text)
+        self.assertIn("  src/app.py", text)
+
+    def test_brownkit_files_never_count(self):
+        self.write("evidence/discovery/candidates.md", "# Candidates\n")
+        self.write("evidence/workflow.json", json.dumps({"phases": {"init": {}}}))
+        self.write(".specify/extensions/brownkit/x.md", "x\n")
+        self.write("specs/001-feature/spec.md", "x\n")
+        self.assertEqual(self.state()["source"]["dirty"], False)
+
+    def test_file_list_is_capped(self):
+        for i in range(25):
+            self.write(f"src/m{i:02d}.py", "x\n")
+        source = self.state()["source"]
+        self.assertEqual((source["file_count"], len(source["files"])), (25, 20))
+        self.assertIn("... and 5 more", self.run_cli("--format", "text"))
+
+    def test_outside_git(self):
+        shutil.rmtree(self.root / ".git")
+        source = self.state()["source"]
+        self.assertEqual((source["commit"], source["dirty"]), ("none", False))
+        self.assertIn("not in a git work tree", self.run_cli("--format", "text"))
+
+    def test_before_init(self):
+        # No evidence folder yet: its default path still locates the project.
+        _git(self.root, "rm", "-rq", "evidence")
+        _git(self.root, "commit", "-q", "-m", "no evidence")
+        self.write("src/app.py", "print(3)\n")
+        payload = self.state()
+        self.assertFalse(payload["initialized"])
+        self.assertEqual(payload["source"]["files"], ["src/app.py"])
+
+    def test_same_answer_as_evidence_index(self):
+        import evidence_freshness as ef
+        self.write("src/app.py", "print(4)\n")
+        codebase, _, root = el.context_paths(str(self.ev))
+        recorded = el.source_state(codebase, exclude=[str(self.ev)], scope=ef.scope(codebase, root, str(self.ev)))
+        source = self.state()["source"]
+        self.assertEqual((source["commit"], source["dirty"]), (recorded["commit"], recorded["dirty"]))
+
+    def test_speckit_commands_excluded_not_whole_agent_folders(self):
+        # Uncommitted spec-kit command files in top-level dot-folders are excluded.
+        commands = (
+            ".claude/commands/speckit.plan.md",
+            ".github/prompts/speckit.brownkit.scan.prompt.md",
+            ".github/agents/speckit.specify.agent.md",
+            ".gemini/commands/speckit.plan.toml",
+        )
+        for rel in commands:
+            self.write(rel, "command\n")
+        source = self.state()["source"]
+        self.assertIs(source["dirty"], False)
+        self.assertEqual(source["files"], [])
+        self.assertIs(self.index_source()["dirty"], False)
+
+        # Modified tracked spec-kit command files are excluded too.
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "speckit commands")
+        self.write(".claude/commands/speckit.plan.md", "updated plan\n")
+        self.write(".github/prompts/speckit.brownkit.scan.prompt.md", "updated scan\n")
+        source = self.state()["source"]
+        self.assertIs(source["dirty"], False)
+        self.assertEqual(source["files"], [])
+        self.assertIs(self.index_source()["dirty"], False)
+
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "clean")
+
+        # Whole agent folders and non-dot-folder `speckit.*` files still count.
+        for rel in (
+            ".claude/settings.json",
+            ".github/hooks/x.json",
+            "src/speckit.py",
+            "src/.hidden/speckit.py",
+            ".claude/speckit.dir/nested.txt",
+        ):
+            self.write(rel, "x\n")
+            source = self.state()["source"]
+            self.assertIs(source["dirty"], True, rel)
+            self.assertIs(self.index_source()["dirty"], True, rel)
+            if rel == "src/speckit.py":
+                self.assertEqual(source["files"], ["src/speckit.py"])
+            (self.root / rel).unlink()
+            self.assertIs(self.state()["source"]["dirty"], False, rel)
+
+    def test_dirty_with_unavailable_file_list(self):
+        import evidence_freshness as ef
+        self.write("src/app.py", "print(5)\n")
+        with mock.patch.object(ef, "uncommitted", return_value=[]):
+            source = self.state()["source"]
+            text = self.run_cli("--format", "text")
+        self.assertIs(source["dirty"], True)
+        self.assertEqual((source["file_count"], source["files"]), (0, []))
+        self.assertIn("uncommitted changes (file list unavailable)", text)
+        self.assertNotIn("0 file(s)", text)
 
 
 if __name__ == "__main__":

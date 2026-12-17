@@ -12,7 +12,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   values; `find-secrets --check evidence/` lists them and `--mask` replaces them.
 - `validate-evidence` fails if a secret value appears anywhere in the evidence folder.
 
+### Added
+- `/scan` checks for uncommitted changes before scanning via a new read-only
+  `evidence-tree --source-state` mode (works before `/init` too). When the
+  analyzed code is dirty, it reports the count and files (capped at 20),
+  warns that the baseline won't be reproducible from a commit, and asks
+  whether to continue (default: no; `--allow-dirty` skips the prompt).
+  Continuing, an unavailable git status, or running outside git appends a
+  note to `workflow.json.notes`.
+
 ### Fixed
+- Uncommitted or modified spec-kit command files marked every run
+  `source_dirty` and made areas stale or unknown. The shared scope for
+  `--source-state`, `index.json` `source_dirty` and freshness now excludes
+  files whose name starts with `speckit.` inside a top-level dot-folder of
+  the project root (covering BrownKit's `speckit.brownkit.*` commands too),
+  while other files in agent folders (such as `.claude/settings.json` and
+  `.github/hooks/*`) still count.
 - Acceptance criterion 8 ("findings traceable with confidence levels") was
   only a suggested spot check, and threat and testability findings had no
   confidence field, so an agent left it out and nothing noticed. Now:

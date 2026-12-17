@@ -34,6 +34,18 @@ def section(text, heading):
 
 
 class PromptWiring(unittest.TestCase):
+    def test_scan_checks_uncommitted_changes_before_scanning(self):
+        scan = COMMANDS["scan"]
+        body = scan[scan.index("# Role"):]   # past the helper list in the header comment
+        self.assertLess(body.index("evidence-tree.sh --source-state"), body.index("# Part A"))
+        text = flat(scan)
+        self.assertIn("`--allow-dirty`", text)
+        self.assertIn("Ask whether to continue (default: no)", text)
+        self.assertIn("**No:** stop. Write nothing.", text)
+        self.assertIn("scan: started on uncommitted changes at <commit> (<N> files); user chose to continue; "
+                      "baseline is not reproducible from a commit", text)
+        self.assertIn("scan: git status unavailable at <commit>", text)
+
     def test_eleven_commands(self):
         self.assertEqual(len(COMMANDS), 11)
         self.assertEqual(set(COMMANDS) - set(READ_ONLY), set(el.PHASES))

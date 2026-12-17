@@ -209,6 +209,42 @@ class Scope(Repo):
         self.commit("nested")
         self.assertEqual(self.states()["discovery"], ("stale", "inputs-changed"))
 
+    def test_speckit_commands_do_not_stale_or_dirty_areas(self):
+        # Uncommitted and committed spec-kit command files never dirty or stale areas.
+        self.write({
+            ".claude/commands/speckit.plan.md": "plan\n",
+            ".github/prompts/speckit.brownkit.scan.prompt.md": "scan\n",
+        })
+        self.assertFalse(self.index("report")["source"]["dirty"])
+        self.assertEqual(set(self.states().values()), {("collected", None)})
+        self.commit("speckit commands")
+        self.assertEqual(set(self.states().values()), {("collected", None)})
+
+        self.write({
+            ".claude/commands/speckit.plan.md": "plan v2\n",
+            ".github/prompts/speckit.brownkit.scan.prompt.md": "scan v2\n",
+        })
+        self.assertFalse(self.index("report")["source"]["dirty"])
+        self.assertEqual(set(self.states().values()), {("collected", None)})
+        self.commit("modify speckit commands")
+        self.assertEqual(set(self.states().values()), {("collected", None)})
+
+        # Other files inside agent dot-folders still dirty the working tree.
+        for rel in (".claude/settings.json", ".github/hooks/x.json"):
+            self.write({rel: "{}\n"})
+            self.assertTrue(self.index("report")["source"]["dirty"], rel)
+            self.assertEqual(self.states()["discovery"], ("unknown", "working-tree-dirty"), rel)
+            (self.root / rel).unlink()
+            self.assertEqual(set(self.states().values()), {("collected", None)}, rel)
+
+        # `speckit.*` outside a top-level dot-folder counts as code.
+        self.write({"src/speckit.py": "x = 1\n"})
+        self.assertTrue(self.index("report")["source"]["dirty"])
+        self.assertEqual(self.states()["discovery"], ("unknown", "working-tree-dirty"))
+        self.commit("src speckit")
+        self.assertEqual(self.states()["discovery"], ("stale", "inputs-changed"))
+        self.assertEqual(self.status()["discovery"]["changed_sample"], ["src/speckit.py"])
+
 
 class HandEdits(Repo):
     """An edit to a file the indexing command didn't write keeps the file's

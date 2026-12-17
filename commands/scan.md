@@ -36,6 +36,8 @@ analysis of a single source. Every signal you write MUST be:
 - `--only capabilities` / `--only security` / `--only qa`
 - `--skip db` / `--skip frontend`
 - `--focus apps/payments`
+- `--allow-dirty` — scan even when the code has uncommitted changes, without
+  asking (for headless runs); the note below is still written.
 
 Flags narrow scope; they do not change output schema — absent sections are
 still recorded as `not-collected`.
@@ -49,6 +51,32 @@ still recorded as `not-collected`.
 - `workflow.json.phases.init.status == "completed"`.
 - If these are not true, instruct the user to run `speckit.brownkit.init`
   and stop.
+
+## Uncommitted changes
+
+Evidence is tied to a commit, so a scan of uncommitted code can't be
+reproduced from history. Before scanning, run
+`scripts/bash/evidence-tree.sh --source-state --format text` (PowerShell:
+`scripts/powershell/evidence-tree.ps1`). It reports the analyzed code's
+commit and its uncommitted files; BrownKit's and spec-kit's own files
+(the evidence folder, `.specify/`, `/scaffold` output, spec-kit's
+`speckit.*` command files) never count.
+
+- **Uncommitted changes** (`dirty` is true): tell the user how many files
+  changed, list the ones it shows, and say the evidence will describe code
+  that no commit contains, so this baseline can't be reproduced later. Ask
+  whether to continue (default: no). With `--allow-dirty`, don't ask.
+  - **No:** stop. Write nothing.
+  - **Yes** (or `--allow-dirty`): continue, and append to
+    `workflow.json.notes`:
+    `scan: started on uncommitted changes at <commit> (<N> files); user chose to continue; baseline is not reproducible from a commit`.
+    With `--allow-dirty`, write `--allow-dirty` in place of
+    `user chose to continue`.
+- **Unknown** (`dirty` is null, git status failed): say so, continue, and
+  append `scan: git status unavailable at <commit>; uncommitted changes unknown`.
+- **No git** (`commit` is `none`): continue, and append
+  `scan: not a git work tree; baseline is not reproducible from a commit`.
+- **Clean:** continue; no note.
 
 Load `context.json` into memory. You will read:
 - `project.codebase_path`, `has_frontend`, `detected.*`
@@ -543,5 +571,7 @@ Output:
    percentages.
 6. `workflow.json.phases.scan.status == "completed"` and
    `phases.discover.status == "pending"`.
+7. If the code had uncommitted changes, unknown git status or no git,
+   `workflow.json.notes` says so (see "Uncommitted changes").
 
 If any gate fails, fix before returning control. Do not advance the workflow.
