@@ -110,6 +110,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   report.
 
 ### Fixed
+- Acceptance criterion 5 (security risk scores cover every L1) failed
+  falsely when `security/risk-scores.json` named each entry's capability as
+  `capability`, the key every other per-capability file uses: the validator
+  read only `id`. It now reads `capability`, then `id`, so evidence keyed
+  either way passes, and `/assess` names the key explicitly. An entry with
+  neither key is reported in the criterion's detail ("1 malformed entry
+  skipped") instead of being dropped silently.
 - `/gate` found a capability's section in `domain-model.md` only when its
   header was a plain `BC-NNN: Name` line. A header written as a markdown
   heading (`### BC-001: Payments`) gave `criticality=unknown`, so the rule

@@ -148,17 +148,29 @@ def check(evidence: Path) -> list[dict]:
     if risk.exists() and l1.exists():
         ids_in_l1 = set(BC_ID.findall(l1.read_text(encoding="utf-8")))
         l1_only = {x for x in ids_in_l1 if x.count("-") == 1}
-        scored = set()
+        scored, malformed = set(), 0
         data = _load_json(risk)
         if "__error__" not in data:
             entries = data if isinstance(data, list) else data.get("capabilities", [])
+            # Each entry names its capability as `capability`, like every
+            # other per-capability file (commands/assess.md); `id` is the
+            # spelling older evidence used. Either counts, `capability` first.
+            # An entry with neither key can't be counted; it is reported in
+            # the detail, not silently dropped.
             for e in entries:
-                if e.get("id"):
-                    scored.add(e["id"])
+                cid = None
+                if isinstance(e, dict):
+                    cid = next((v for v in (e.get("capability"), e.get("id")) if isinstance(v, str) and v), None)
+                if cid:
+                    scored.add(cid)
+                else:
+                    malformed += 1
         missing = l1_only - scored
+        detail = f"missing: {sorted(missing)}" if missing else f"{len(scored)} scored"
+        if malformed:
+            detail += f"; {malformed} malformed {'entry' if malformed == 1 else 'entries'} skipped"
         add(5, "Security risk scoring for all L1 capabilities",
-            "pass" if not missing else "fail",
-            f"missing: {sorted(missing)}" if missing else f"{len(scored)} scored")
+            "pass" if not missing else "fail", detail)
     else:
         add(5, "Security risk scoring for all L1 capabilities", "n/a", "risk-scores.json or l1-capabilities.md absent")
 

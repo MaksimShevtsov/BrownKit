@@ -253,6 +253,10 @@ default 0.30 / 0.40 / 0.30):
 security = likelihood × w_l + impact × w_i + exposure × w_e
 ```
 
+Output: `evidence/security/risk-scores.json` — `{"capabilities": [...]}`,
+one entry per locked L1 with its dimensions, composite and drivers; each
+entry carries `capability` (the BC id), like the other per-capability files.
+
 ## QA composite
 
 **QA composite** (weights default 0.35 / 0.30 / 0.20 / 0.15):
