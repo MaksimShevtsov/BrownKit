@@ -6,6 +6,12 @@ well-formedness, BC-NNN reference integrity, driver-count bounds, file
 existence in handoff bundles. Items that require interpretation (e.g., "are
 drivers specific and non-generic?") are reported as `needs-review`.
 
+The output also carries `advisories[]`: warnings that never change a
+criterion or the exit code. `freshness` advisories name each area whose
+evidence is `stale` or `unknown` (see evidence_freshness); `gitattributes`
+advisories flag an evidence/.gitattributes without `eol=lf` or
+`log.jsonl merge=union`.
+
 Exit codes:
   0  — all mechanical checks pass or `needs-review`.
   1  — any mechanical check fails AND `--strict` was set.
@@ -260,6 +266,31 @@ def check(evidence: Path) -> list[dict]:
     return results
 
 
+def advisories(evidence: Path) -> list:
+    """Freshness and .gitattributes warnings. Computed after the criteria
+    and kept apart from them, so they can't change a status or the exit
+    code; a failure here becomes an advisory too, never an error."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        import evidence_freshness as ef
+        import evidence_tree as et
+        index = _load_json(evidence / "index.json")
+        entries = index.get("files") if isinstance(index, dict) and isinstance(index.get("files"), dict) else {}
+        out = []
+        for area, f in ef.assess(str(evidence), et._files_on_disk(str(evidence)), entries).items():
+            if f["status"] == "collected":
+                continue
+            item = {"kind": "freshness", "area": area, "status": f["status"], "reason": f.get("reason"),
+                    "changed_count": f["changed_count"], "changed_sample": f["changed_sample"]}
+            for key in ("upstream_areas", "source_commit"):
+                if key in f:
+                    item[key] = f[key]
+            out.append(item)
+        return out + ef.gitattributes_advisories(str(evidence))
+    except Exception as exc:  # noqa: BLE001 - advisories must never break validation
+        return [{"kind": "error", "message": f"advisories could not be computed: {exc}"}]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--evidence-dir", default="evidence")
@@ -281,6 +312,7 @@ def main(argv: list[str] | None = None) -> int:
         "needs_review": sum(1 for r in results if r["status"] == "needs-review"),
         "not_applicable": sum(1 for r in results if r["status"] == "n/a"),
         "results": results,
+        "advisories": advisories(evidence),
     }
     json.dump(summary, sys.stdout, indent=2)
     sys.stdout.write("\n")

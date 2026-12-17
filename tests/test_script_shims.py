@@ -13,8 +13,9 @@ SCRIPTS = ROOT / "scripts"
 
 # Python files that are not user-facing scripts:
 # - check_prompt_refs: a repo maintenance tool, documented as "Python only".
-# - evidence_lib: a library imported by the evidence-* scripts; no CLI.
-NO_SHIMS = {"check_prompt_refs", "evidence_lib"}
+# - evidence_lib, evidence_freshness: libraries imported by the evidence-*
+#   scripts; no CLI.
+NO_SHIMS = {"check_prompt_refs", "evidence_lib", "evidence_freshness"}
 
 
 def python_scripts():

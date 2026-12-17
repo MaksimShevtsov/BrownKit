@@ -11,7 +11,7 @@ and write against them.
 | [`qa-context.schema.json`](qa-context.schema.json) | `/discover` (D6a) | `/assess`, `/report`, `/generate` |
 | [`unified-risk-map.schema.json`](unified-risk-map.schema.json) | `/assess` (Phase 4–6) | `/report`, `/generate`, `/finish`, dashboards |
 | [`manifest.schema.json`](manifest.schema.json) | `/finish` | external consumers (CI, dashboards) |
-| [`index.schema.json`](index.schema.json) | `evidence-index` | `evidence-tree`, people, CI |
+| [`index.schema.json`](index.schema.json) | `evidence-index` (files, provenance and per-area freshness) | `evidence-tree`, `evidence-decision`, `validate-evidence`, people, CI |
 | [`log-entry.schema.json`](log-entry.schema.json) | `evidence-index` and `evidence-decision` (one line of `log.jsonl` per run or decision) | people, CI |
 | [`fp-decisions.schema.json`](fp-decisions.schema.json) | people (a review of an earlier cycle) | `/assess --fp-review`, `evidence-decision import-fp-review` |
 

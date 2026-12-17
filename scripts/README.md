@@ -42,6 +42,57 @@ unless it supersedes that one. `--decided-by` is free text: a role
 committed to public repositories. Gate waivers are informational: `/gate`
 lists them, but they never change its verdict.
 
+### Freshness
+
+`evidence-index` records each area's freshness in `index.json`, and
+`INDEX.md` and the area READMEs show it as of that run;
+`evidence-tree --status` computes it live, and `validate-evidence` reports
+stale and unknown areas as `advisories`. Freshness is a warning only: it
+never changes a gate verdict, a validation criterion or an exit code. The
+rules live in `python/evidence_freshness.py`, a library with no CLI.
+
+- **stale, `inputs-changed`**: a commit since the file's `source_commit`
+  touched the analyzed code (discovery, security and qa describe the
+  code), or a registered external input (`context.json` -> `inputs`) has a
+  different content hash. "HEAD moved" alone doesn't count, so committing
+  the evidence or an unrelated change leaves it fresh.
+- **stale, `upstream-changed`**: evidence the file was derived from has a
+  different hash than when the file was produced (for example, `risk/`
+  after `/assess` re-scored security).
+- **unknown**: `not-a-git-repo` (without git, `risk/`, `reports/`,
+  `generate/` and `scaffold/` are still checked for `upstream-changed`,
+  which needs only hashes), `no-provenance` (no recorded commit),
+  `source-commit-missing` (rebased away, shallow clone) or
+  `working-tree-dirty` (uncommitted code changes now, or when the file was
+  produced). A committed change wins over a dirty tree.
+
+The code diff runs from the repository root, limited to the codebase
+folder, so another service in the same repository never counts. It leaves
+out the evidence folder, `/scaffold`'s writes (every `written` and
+`merged` path in `scaffold/run-manifest.json`, the client paths in
+`templates/clients.yml`, and `.agents/`), the project root's `CLAUDE.md`
+and `AGENTS.md` (agent instructions, not analyzed code), and generated
+files at any
+depth: `node_modules/`, `target/`, `build/`, `dist/`, `out/`, `obj/`,
+`.gradle/`, `.venv/`, `venv/`, `__pycache__/`, `coverage/`, `*.min.js`,
+`*.min.css`, `*.map`, `.specify/` and `specs/` (`GENERATED_EXCLUDES` in
+`python/evidence_lib.py`). `vendor/` and `bin/` are not left out: they
+often hold committed code. The dirty check that sets `source_dirty` uses
+the same paths, so a run after `/scaffold` doesn't read as dirty.
+External inputs are compared by hash even inside a left-out folder, such
+as a JaCoCo report under `target/`. `index.json` stores each one's path
+relative to the project root, or only its hash when it lies outside the
+project, so no local absolute path is committed; the file is found again
+by its input name in `context.json`. Every git call passes
+`--no-optional-locks`, so a status check from a hook never holds
+`.git/index.lock` while the user commits.
+
+A file whose content changed but that the indexing command didn't write
+(a hand-edit) gets a new hash and `changed_at` and keeps its
+`source_commit`, inputs and external inputs. It is still compared with the
+code and the evidence it was derived from, so editing a stale file doesn't
+make it read as fresh; re-run its command to re-derive it.
+
 ## Script index
 
 | Script | Used by | Purpose |
@@ -53,7 +104,7 @@ lists them, but they never change its verdict.
 | `git-churn` | `/discover` (D6a) / `/assess` | Per-file commits over a window, normalized to repo median, tiered `high/medium/low`. |
 | `validate-evidence` | `/finish` | Mechanical portion of the 14-point acceptance check. |
 | `gate-verdict` | `/gate` (hook) | Deterministic `PASS / WARN / BLOCK / NOT-ASSESSED` verdict for one capability from the `/assess` evidence tree; emits the canonical `BROWNKIT-GATE v1` verdict line the hook quotes verbatim. |
-| `evidence-tree` | people; not yet called by a command | Read-only map of the evidence folder by area: each registered artifact as `collected` or `not-collected (run /<phase>)`, plus any `unregistered` file. `--outline` shows a file's headings (markdown) or top-level keys (JSON); `--status` gives per-area counts. Descriptions come from the artifact registry in `python/evidence_lib.py`, never from document headings. |
+| `evidence-tree` | people; not yet called by a command | Read-only map of the evidence folder by area: each registered artifact as `collected` or `not-collected (run /<phase>)`, plus any `unregistered` file. `--outline` shows a file's headings (markdown) or top-level keys (JSON); `--status` gives per-area counts and live freshness (see Freshness above). Descriptions come from the artifact registry in `python/evidence_lib.py`, never from document headings. |
 | `evidence-index` | people; not yet called by a command | Rebuilds the navigation layer after a writing command: `index.json` (per-file hash, provenance, inputs), `INDEX.md`, area `README.md`s, `capabilities.md`, and frontmatter on the command's own markdown. `--command <phase>` vouches only for that phase's files; `--command adopt` stamps every eligible file without vouching for a commit. |
 | `evidence-decision` | people; not yet called by a command | Records decisions as files in `decisions/`: `record` (false positive, mitigated elsewhere, accepted risk on one finding), `waive` (one gate BLOCK/WARN line), `import-fp-review` (an fp-review file, see [`fp-decisions.schema.json`](../docs/schemas/fp-decisions.schema.json)), and `list` with each decision's state (active, superseded, expired) and any conflicts. |
 | `check-prompt-refs` | repo maintenance | Verify every `context.json → path` reference in `commands/*.md` resolves against `context.schema.json`. Python only — no shims. |
@@ -104,7 +155,9 @@ Every script handles its own "not-collected" path:
   has no matches.
 - `validate-evidence` returns `n/a` for criteria whose inputs are absent
   (e.g., `/assess` hasn't run); only `--strict` escalates `fail` to a
-  non-zero exit.
+  non-zero exit. Its additive `advisories[]` (freshness, and an
+  `evidence/.gitattributes` without `eol=lf` or `log.jsonl merge=union`)
+  never change a criterion or the exit code.
 - `gate-verdict` exits 0/1/2/3 for PASS/BLOCK/NOT-ASSESSED/WARN.
   NOT-ASSESSED is fail-closed: `assess-not-run`, a missing risk map or
   vulnerability catalog, or a capability absent from the map can never
@@ -116,7 +169,8 @@ Every script handles its own "not-collected" path:
   not UTF-8) is listed under `skipped` and left as is. An unreadable
   `index.json` is rebuilt, with a warning. When `git status` fails on the
   analyzed code, `source_dirty` is not recorded and a warning says so. The
-  code is never assumed clean.
+  code is never assumed clean. An existing `.gitattributes` without
+  `eol=lf` or `log.jsonl merge=union` gets a warning and is never edited.
 - `evidence-decision` exits 1 and writes nothing when it refuses: a
   contradicting active decision, a bad `--supersedes`, or a malformed
   reviewed entry in an fp-review file. Entries that aren't review decisions
@@ -141,7 +195,13 @@ on an incompatible change. Then one of:
   rows add `hint`; `folded` rows carry `counts` instead of a description;
   navigation files (`phase: index`) are listed but not counted in an area's
   `counts` or `status`;
-- `--status`: like tree, without `purpose` and `files`;
+- `--status`: like tree, without `purpose` and `files`. An area with
+  collected evidence has its freshness as `status` (`collected`, `stale`
+  or `unknown`) and, when known, `reason`, `source_commit` (the oldest,
+  by commit date), `source_commits` (when there are several),
+  `changed_count`, `changed_sample` (the first 5 paths, sorted) and, for
+  `upstream-changed`, `upstream_areas`. The same fields are recorded
+  per area in `index.json` -> `freshness`;
 - `--outline`: `{"v", "initialized": true, "outline": [{"path", "kind",
   ...}]}`. `kind` is `markdown` (`headings`: `level`, `text`), `json` (`keys`:
   `key`, `type`, plus `length` or `keys`; or `top` for a non-object document;

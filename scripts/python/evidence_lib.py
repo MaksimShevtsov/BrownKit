@@ -884,6 +884,66 @@ def now(explicit=None, environ=None) -> str:
     return _format_utc(_dt.datetime.now(_dt.timezone.utc))
 
 
+# --- source scope ----------------------------------------------------------------
+
+# Build output, environments and tool folders inside the analyzed code. A
+# change in them says nothing about the code, so it never makes evidence
+# stale or the code dirty. A name ending in `/` is a folder and matches at
+# any depth (`web/node_modules/` too); the others are file globs, also at any
+# depth. `vendor/` and `bin/` are deliberately not here: they often hold
+# committed code or vendored dependencies, which matter for security.
+GENERATED_EXCLUDES = (
+    "node_modules/", "target/", "build/", "dist/", "out/", "obj/", ".gradle/",
+    ".venv/", "venv/", "__pycache__/",
+    "coverage/", "*.min.js", "*.min.css", "*.map",
+    ".specify/", "specs/",   # spec-kit's own files
+)
+
+
+def project_root(evidence_dir: str, configured_dir) -> str:
+    """The folder context.json paths are relative to.
+
+    context.json's evidence_dir (default `evidence`) is a path from the
+    project root, so the root is the evidence path minus those trailing
+    segments: `/repo/docs/audit` with `docs/audit` gives `/repo`. When the
+    segments don't match (the folder was moved or passed differently), the
+    current directory is the best remaining guess.
+    """
+    abs_ev = os.path.abspath(evidence_dir)
+    if configured_dir and os.path.isabs(configured_dir):
+        return os.getcwd()
+    tail = normalize(configured_dir or DEFAULT_EVIDENCE_DIR, "").split("/")
+    parts = abs_ev.replace(os.sep, "/").split("/")
+    if tail and tail != [""] and parts[-len(tail):] == tail:
+        root = "/".join(parts[:-len(tail)]) or "/"
+        return root.replace("/", os.sep) if os.sep != "/" else root
+    return os.getcwd()
+
+
+def load_context(evidence_dir: str) -> dict:
+    try:
+        with open(os.path.join(evidence_dir, "context.json"), encoding="utf-8-sig") as fh:
+            ctx = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return ctx if isinstance(ctx, dict) else {}
+
+
+def context_paths(evidence_dir: str, codebase_arg=None):
+    """(codebase, configured evidence_dir, project root) from context.json;
+    `codebase_arg` overrides the configured codebase path."""
+    ctx = load_context(evidence_dir)
+    project = ctx.get("project") if isinstance(ctx.get("project"), dict) else {}
+    configured_dir = ctx.get("evidence_dir") if isinstance(ctx.get("evidence_dir"), str) else None
+    root = project_root(evidence_dir, configured_dir)
+    if codebase_arg:
+        codebase = codebase_arg
+    else:
+        rel = project.get("codebase_path") if isinstance(project.get("codebase_path"), str) else "."
+        codebase = rel if os.path.isabs(rel) else os.path.join(root, rel)
+    return codebase, configured_dir, root
+
+
 # --- navigation helpers --------------------------------------------------------
 
 NAV_PATTERNS = frozenset(a.pattern for a in ARTIFACTS if a.phase == NAV_PHASE)
@@ -929,20 +989,26 @@ def extension_version() -> str:
     return m.group(1) if m else "0.0.0"
 
 
-def source_state(codebase: str, exclude: list = ()) -> dict:
+def source_state(codebase: str, exclude: list = (), scope: dict = None) -> dict:
     """{"commit": 12 hex or "none", "dirty": bool or None} for the analyzed code.
 
     "none" when `codebase` isn't inside a git work tree (or git is missing).
-    `dirty` looks only at `codebase` and ignores the `exclude` paths that lie
-    inside it (BrownKit's own evidence folder), so writing evidence never
-    makes the analyzed code look modified. A path outside `codebase` can't
-    change its status and isn't passed to git (git would reject it). When
-    `git status` fails, `dirty` is None: unknown, never claimed clean.
+    With `scope` (evidence_freshness.scope), `dirty` looks at exactly the
+    paths freshness compares, so BrownKit's own writes (evidence, /scaffold
+    output) and build folders never make the code look modified. Without
+    it, `dirty` looks at `codebase` minus the `exclude` paths inside it. A
+    path outside `codebase` can't change its status and isn't passed to git
+    (git would reject it). When `git status` fails, `dirty` is None:
+    unknown, never claimed clean.
     """
     import subprocess
 
-    def git(*args):
-        return subprocess.run(["git", "-C", codebase, *args], capture_output=True, text=True, check=False)
+    def git(*args, cwd=codebase):
+        # --no-optional-locks: `git status` would otherwise take .git/index.lock
+        # to refresh the index, and a user committing at the same time would
+        # fail on it.
+        return subprocess.run(["git", "--no-optional-locks", "-C", cwd, *args],
+                              capture_output=True, text=True, check=False)
 
     try:
         head = git("rev-parse", "--verify", "-q", "HEAD")
@@ -961,7 +1027,11 @@ def source_state(codebase: str, exclude: list = ()) -> dict:
                 and not os.path.isabs(rel):
             spec.append(":(exclude)" + rel.replace(os.sep, "/"))
     try:
-        status = git("status", "--porcelain", "--untracked-files=normal", "--", *spec)
+        if scope is not None:
+            status = git("status", "--porcelain", "--untracked-files=normal", "--", *scope["pathspec"],
+                         cwd=scope["toplevel"])
+        else:
+            status = git("status", "--porcelain", "--untracked-files=normal", "--", *spec)
     except OSError:
         status = None
     commit = head.stdout.strip()[:SHORT_HASH]

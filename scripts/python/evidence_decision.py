@@ -48,6 +48,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import evidence_freshness as ef  # noqa: E402
 import evidence_index as ei  # noqa: E402
 import evidence_lib as el  # noqa: E402
 import evidence_tree as et  # noqa: E402
@@ -195,7 +196,9 @@ def commit(ev, to_write, now, version, source):
         # part of it here would leave links to area indexes that don't exist.
         if os.path.exists(ei._full(ev, "INDEX.md")):
             files = ei.evidence_files(ev)
-            rendered += ei.render_overview(ev, version, files, et.build_tree(ev))[0]
+            index = ei._load_json(ei._full(ev, "index.json"))
+            freshness = index.get("freshness") if isinstance(index, dict) else None
+            rendered += ei.render_overview(ev, version, files, et.build_tree(ev), freshness)[0]
         for path, text in rendered:
             if ei._write_if_changed(ei._full(ev, path), text) == "written":
                 views.append(path)
@@ -419,8 +422,8 @@ def main(argv=None) -> int:
         return 1
 
     version = el.extension_version()
-    codebase, _ = ei._context(ev, args.codebase)
-    source = el.source_state(codebase, exclude=[ev])
+    codebase, _, root = el.context_paths(ev, args.codebase)
+    source = el.source_state(codebase, exclude=[ev], scope=ef.scope(codebase, root, ev))
     try:
         skipped = []
         if args.cmd == "record":

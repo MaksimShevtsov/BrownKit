@@ -212,12 +212,16 @@ class StatusMode(Base):
     def test_per_area_status_and_counts(self):
         _, status = run_json("--evidence-dir", str(self.ev), "--status")
         by_area = {a["area"]: a for a in status["areas"]}
-        self.assertEqual(by_area["discovery"]["status"], "collected")
+        # The fixture isn't in a git repository: collected evidence can't be
+        # checked against the code, so its freshness is unknown.
+        self.assertEqual(by_area["discovery"]["status"], "unknown")
+        self.assertEqual(by_area["discovery"]["reason"], "not-a-git-repo")
+        self.assertEqual(by_area["discovery"]["counts"]["collected"], 3)
         self.assertEqual(by_area["reports"]["status"], "not-collected")
         self.assertEqual(by_area["reports"]["counts"]["collected"], 0)
+        self.assertNotIn("reason", by_area["reports"])
+        self.assertEqual(by_area["root"]["status"], "collected")  # the root has no freshness
         self.assertNotIn("files", by_area["discovery"])
-        # freshness isn't computed yet, so these are the only two values
-        self.assertLessEqual({a["status"] for a in status["areas"]}, {"collected", "not-collected"})
 
 
 class OutlineMode(Base):
@@ -348,7 +352,7 @@ class BashShim(Base):
              "--evidence-dir", str(self.ev), "--status", "--format", "text"],
             capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertRegex(proc.stdout, r"(?m)^discovery +collected")
+        self.assertRegex(proc.stdout, r"(?m)^discovery +unknown .*; not-a-git-repo$")
 
 
 if __name__ == "__main__":

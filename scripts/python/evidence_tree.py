@@ -18,9 +18,13 @@ Modes:
   (default)          the tree; `--area`, `--depth`, `--format json|text`
   --outline PATH|AREA  markdown headings, or for JSON the top-level keys and
                      array lengths; never the content itself
-  --status           per area: collected / not-collected, with counts
+  --status           per area: collected / not-collected, with counts; for an
+                     area with collected evidence, its live freshness
+                     (collected, stale or unknown; see evidence_freshness),
+                     the reason, the oldest source commit, and the changed
+                     paths behind it (count plus the first 5)
 
-Writes nothing, anywhere. A missing or empty evidence dir is not an error:
+Writes nothing, anywhere (`--status` runs read-only git commands). A missing or empty evidence dir is not an error:
 the tool exits 0 and reports `not initialized`, so hooks that run before
 /init don't fail. Stdlib only; Python >= 3.9.
 """
@@ -35,6 +39,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import evidence_freshness as ef  # noqa: E402
 import evidence_lib as el  # noqa: E402
 
 ROOT_AREA = "root"
@@ -314,14 +319,42 @@ def render_tree_text(tree: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+FRESHNESS_KEYS = ("reason", "source_commit", "source_commits", "changed_count", "changed_sample", "upstream_areas")
+
+
+def build_status(evidence_dir: str, tree: dict) -> dict:
+    """Per area: the tree's counts, and for an area with collected evidence
+    its freshness computed now from index.json and git."""
+    index = {}
+    try:
+        with open(os.path.join(evidence_dir, "index.json"), encoding="utf-8") as fh:
+            index = json.load(fh)
+    except (OSError, ValueError):
+        pass
+    entries = index.get("files") if isinstance(index, dict) and isinstance(index.get("files"), dict) else {}
+    fresh = ef.assess(evidence_dir, _files_on_disk(evidence_dir), entries)
+    areas = []
+    for a in tree["areas"]:
+        row = {k: a[k] for k in ("area", "status", "counts")}
+        f = fresh.get(a["area"]) if a["status"] == "collected" else None
+        if f:
+            row["status"] = f["status"]
+            row.update({k: f[k] for k in FRESHNESS_KEYS if k in f})
+        areas.append(row)
+    return {"initialized": True, "areas": areas}
+
+
 def render_status_text(status: dict) -> str:
     width = max(len(a["area"]) for a in status["areas"])
     lines = []
     for a in status["areas"]:
         c = a["counts"]
-        lines.append(f"{a['area'].ljust(width)}  {a['status'].ljust(13)}  "
-                     f"{c['collected']} collected, {c['not-collected']} not-collected, "
-                     f"{c['unregistered']} unregistered")
+        line = (f"{a['area'].ljust(width)}  {a['status'].ljust(13)}  "
+                f"{c['collected']} collected, {c['not-collected']} not-collected, "
+                f"{c['unregistered']} unregistered")
+        if a.get("reason"):
+            line += f"; {ef.describe(a)}"
+        lines.append(line)
     return "\n".join(lines) + "\n"
 
 
@@ -358,7 +391,8 @@ def main(argv=None) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--outline", metavar="PATH|AREA",
                       help="markdown headings / JSON top-level keys of a file or an area's files")
-    mode.add_argument("--status", action="store_true", help="per-area collected / not-collected")
+    mode.add_argument("--status", action="store_true",
+                      help="per area: collected / not-collected, and freshness (stale / unknown) with the reason")
     args = parser.parse_args(argv)
     if args.depth is not None and args.depth < 1:
         parser.error("--depth must be >= 1")
@@ -389,8 +423,7 @@ def main(argv=None) -> int:
         tree["areas"] = [a for a in tree["areas"] if a["area"] == args.area]
 
     if args.status:
-        status = {"initialized": True,
-                  "areas": [{k: a[k] for k in ("area", "status", "counts")} for a in tree["areas"]]}
+        status = build_status(args.evidence_dir, tree)
         emit(status, render_status_text(status))
         return 0
 

@@ -57,6 +57,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   links them per capability, and the run log records each one. Schemas:
   `docs/schemas/fp-decisions.schema.json`, and decision keys in the
   frontmatter schema.
+- Evidence freshness, as warnings only. An area is `stale` when the
+  analyzed code changed in a commit since its evidence was produced, when
+  a registered external input changed, or when the evidence it was
+  derived from changed; `unknown` when that can't be told (no git, no
+  recorded commit, uncommitted changes). Without git, derived areas are
+  still checked against their upstream evidence. The code diff is limited
+  to the codebase folder and leaves out the evidence folder, `/scaffold`'s
+  writes, the root `CLAUDE.md` and `AGENTS.md`, and generated files
+  (`node_modules/`, `target/`, ...), so committing evidence or tooling
+  output never makes evidence stale; the `source_dirty` check uses the
+  same paths, and git runs with `--no-optional-locks` so a check never
+  blocks a commit. Hand-editing a file keeps its original commit and
+  input hashes, so an edit doesn't make stale evidence read as fresh.
+  External inputs are recorded with a project-relative path, or by hash
+  alone when outside the project. `index.json` records each
+  area's freshness, `INDEX.md` and the area READMEs show it (with the
+  oldest source commit), `evidence-tree --status` computes it live, and
+  `validate-evidence` adds `advisories[]` without changing its criteria
+  or exit codes. Gate verdicts are unchanged.
 - `docs/schemas/index.schema.json`; `manifest.schema.json` gains an optional
   `navigation` object.
 

@@ -6,7 +6,9 @@ It writes only under the evidence dir:
 
 - `index.json`: per file, its content hash, when that content first
   appeared (`changed_at`), the analyzed code's commit at the time
-  (`source_commit`, `source_dirty`), its phase, its inputs and links;
+  (`source_commit`, `source_dirty`), its phase, its inputs and links, and
+  the hashes of the registered external inputs it was produced from; per
+  area, its freshness (evidence_freshness) as of this run;
 - `INDEX.md`, one `README.md` per area, and `capabilities.md`, all generated
   from the index and the artifact registry;
 - a BrownKit frontmatter block on the markdown files the command owns
@@ -20,10 +22,12 @@ It writes only under the evidence dir:
 Provenance is per file. `--command X` vouches only for the files X wrote: the
 registry entries of phase X, narrowed to `workflow.json` ->
 `phases.X.artifacts` when that list is non-empty (a partial run doesn't
-vouch for files it didn't rewrite). A file whose content changed since the
-last index is also re-dated. Every other entry is kept byte-for-byte, so a
-later phase at a newer commit can't make earlier evidence look fresher than
-it is. `adopt` stamps without vouching for any commit.
+vouch for files it didn't rewrite). A file X didn't write whose content
+changed (a hand-edit) gets its new hash and `changed_at`, and keeps its
+`source_commit`, `source_dirty`, inputs and external inputs. Every other
+entry is kept byte-for-byte, so a later phase at a newer commit can't make
+earlier evidence look fresher than it is. `adopt` stamps without vouching
+for any commit.
 
 Deterministic: a re-run with nothing changed rewrites nothing except the
 run log, which records that the command ran. The only
@@ -44,6 +48,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import evidence_freshness as ef  # noqa: E402
 import evidence_lib as el  # noqa: E402
 import evidence_tree as et  # noqa: E402
 import gate_verdict as gv  # noqa: E402
@@ -130,35 +135,11 @@ def _rel(from_file: str, to_path: str) -> str:
 # --- context -----------------------------------------------------------------
 
 def _context(ev: str, codebase_arg):
-    ctx = _load_json(_full(ev, "context.json")) or {}
-    project = ctx.get("project") if isinstance(ctx.get("project"), dict) else {}
-    configured_dir = ctx.get("evidence_dir") if isinstance(ctx.get("evidence_dir"), str) else None
-    if codebase_arg:
-        codebase = codebase_arg
-    else:
-        rel = project.get("codebase_path") if isinstance(project.get("codebase_path"), str) else "."
-        codebase = rel if os.path.isabs(rel) else os.path.join(_project_root(ev, configured_dir), rel)
+    codebase, configured_dir, _ = el.context_paths(ev, codebase_arg)
     return codebase, configured_dir
 
 
-def _project_root(ev: str, configured_dir) -> str:
-    """The folder context.json paths are relative to.
-
-    context.json's evidence_dir (default `evidence`) is a path from the
-    project root, so the root is the evidence path minus those trailing
-    segments: `/repo/docs/audit` with `docs/audit` gives `/repo`. When the
-    segments don't match (the folder was moved or passed differently), the
-    current directory is the best remaining guess.
-    """
-    abs_ev = os.path.abspath(ev)
-    if configured_dir and os.path.isabs(configured_dir):
-        return os.getcwd()
-    tail = el.normalize(configured_dir or el.DEFAULT_EVIDENCE_DIR, "").split("/")
-    parts = abs_ev.replace(os.sep, "/").split("/")
-    if tail and tail != [""] and parts[-len(tail):] == tail:
-        root = "/".join(parts[:-len(tail)]) or "/"
-        return root.replace("/", os.sep) if os.sep != "/" else root
-    return os.getcwd()
+_project_root = el.project_root
 
 
 def _owned(command, files, ev, configured_dir):
@@ -276,29 +257,33 @@ def _area_rows(tree, area):
     return []
 
 
-def _area_status(rows):
-    return "collected" if any(r["state"] == "collected" for r in rows) else "not-collected"
+def _area_status(rows, fresh=None):
+    """`not-collected` when the area has no collected file, else its
+    freshness as of this index run (collected, stale or unknown)."""
+    if not any(r["state"] == "collected" for r in rows):
+        return "not-collected"
+    return fresh["status"] if fresh else "collected"
 
 
 def _producers(area):
     return ", ".join(f"/{c}" for c in el.AREAS[area]["commands"])
 
 
-def _area_commits(entries, area):
-    commits = sorted({e["source_commit"] for p, e in entries.items()
-                      if p.startswith(area + "/") and e.get("source_commit") not in (None, "none")})
-    return commits  # every commit the area's files were vouched at, sorted
-
-
-def render_area_readme(area, tree, entries, gaps, version):
+def render_area_readme(area, tree, entries, gaps, version, freshness=None):
     path = f"{area}/README.md"
     rows = _area_rows(tree, area)
-    status = _area_status(rows)
+    fresh = (freshness or {}).get(area)
+    status = _area_status(rows, fresh)
     lines = [f"# {area}/: {el.AREAS[area]['purpose']}", ""]
-    status_line = f"Status: **{status}** · produced by {_producers(area)}"
-    commits = _area_commits(entries, area)
-    if commits:
-        status_line += " · source commit" + ("s " if len(commits) > 1 else " ") + ", ".join(f"`{c}`" for c in commits)
+    status_line = f"Status: **{status}**"
+    if status != "not-collected" and fresh and fresh.get("reason"):
+        status_line += f" · {_cell(ef.describe(fresh))}"
+    status_line += f" · produced by {_producers(area)}"
+    if status != "not-collected" and fresh and fresh.get("source_commit"):
+        # The oldest commit is what the area as a whole can vouch for.
+        n = fresh.get("source_commits", 1)
+        status_line += (f" · oldest source commit `{fresh['source_commit']}` (of {n})" if n > 1
+                        else f" · source commit `{fresh['source_commit']}`")
     lines += [status_line, GENERATED_NOTE, "", "## Read first", ""]
 
     by_rank = []
@@ -461,11 +446,21 @@ def _decision_lines(decisions, problems):
     return lines
 
 
-def render_index(tree, files, l1, version, decisions=(), decision_problems=()):
+def _status_cell(rows, fresh):
+    status = _area_status(rows, fresh)
+    if status in ("stale", "unknown") and fresh.get("reason"):
+        return f"{status} ({fresh['reason']})"
+    return status
+
+
+def render_index(tree, files, l1, version, decisions=(), decision_problems=(), freshness=None):
     path = "INDEX.md"
     have = set(files)
     lines = ["# Evidence index", "", GENERATED_NOTE,
-             "Statuses are as of the last index run; `evidence-tree --status` shows the live view.", "",
+             "Statuses are as of the last index run; `evidence-tree --status` shows the live view. "
+             "`stale` means the code or the evidence it was derived from changed since; `unknown`, that "
+             "it can't be told (no git, no recorded commit, or uncommitted changes). Both are warnings "
+             "only.", "",
              "| Area | Purpose | Status | Produced by | Open first |", "|---|---|---|---|---|"]
     for area in el.AREAS:
         rows = _area_rows(tree, area)
@@ -473,7 +468,7 @@ def render_index(tree, files, l1, version, decisions=(), decision_problems=()):
                         if r["state"] == "collected" and "read_first" in r)
         first = _link(posixpath.basename(firsts[0][1]), firsts[0][1]) if firsts else "—"
         lines.append(f"| {_link(area + '/', area + '/README.md')} | {_cell(el.AREAS[area]['purpose'])} "
-                     f"| {_area_status(rows)} | {_producers(area)} | {first} |")
+                     f"| {_cell(_status_cell(rows, (freshness or {}).get(area)))} | {_producers(area)} | {first} |")
     lines += ["", "## Evidence-level files", "",
               f"- {_link('capabilities.md', 'capabilities.md')}: "
               + (f"{len(l1)} locked capabilities, linked across areas" if l1
@@ -494,7 +489,7 @@ def render_index(tree, files, l1, version, decisions=(), decision_problems=()):
     return path, _with_block(path, version, body)
 
 
-def render_overview(ev, version, files, tree):
+def render_overview(ev, version, files, tree, freshness=None):
     """capabilities.md and INDEX.md, the two views that list decisions. Also
     called by evidence-decision after it records one, so both stay current
     without a full index run; the output is the same either way."""
@@ -502,7 +497,7 @@ def render_overview(ev, version, files, tree):
     decisions, problems = el.read_decisions(ev)
     gaps = capability_gaps(files, [bc for bc, _ in l1])
     rendered = [render_capabilities(ev, files, l1, gaps, version, l1_exists, decisions),
-                render_index(tree, files, l1, version, decisions, problems)]
+                render_index(tree, files, l1, version, decisions, problems, freshness)]
     return rendered, {"l1": l1, "l1_exists": l1_exists, "gaps": gaps, "decision_problems": problems}
 
 
@@ -684,6 +679,31 @@ def capability_lock(ev, now, version, source):
 
 # --- the run -------------------------------------------------------------------
 
+def _external_inputs(ev, root):
+    """{"inputs.<name>": "<path>@sha256:<12 hex>"} for each registered input
+    in context.json that exists. Recorded with the files derived from it,
+    so freshness can tell when it changed: it often lives in a build folder
+    (a JaCoCo report under target/) that the code diff leaves out. The path
+    is relative to the project root; an input outside the project is stored
+    as its hash alone ("sha256:<12 hex>"), so index.json, which is committed,
+    never holds a machine's local path. Freshness finds the file again by
+    input name in context.json."""
+    ctx = el.load_context(ev)
+    inputs = ctx.get("inputs") if isinstance(ctx.get("inputs"), dict) else {}
+    out = {}
+    for name, path in sorted(inputs.items()):
+        if not isinstance(path, str) or not path.strip():
+            continue
+        full = path if os.path.isabs(path) else os.path.join(root, path)
+        try:
+            digest = "sha256:" + el.short_hash(el.content_hash(full))
+        except OSError:
+            continue
+        rel = ef.inside(full, root)
+        out[f"inputs.{name}"] = digest if rel in (None, ".") else f"{rel}@{digest}"
+    return out
+
+
 def _stamp_meta(path, a, entry, version, body_text):
     meta = {
         "id": path.rsplit(".", 1)[0],
@@ -703,8 +723,10 @@ def _stamp_meta(path, a, entry, version, body_text):
 
 def run(ev, command, now, codebase_arg=None) -> dict:
     version = el.extension_version()
-    codebase, configured_dir = _context(ev, codebase_arg)
-    source = el.source_state(codebase, exclude=[ev])
+    codebase, configured_dir, root = el.context_paths(ev, codebase_arg)
+    scope = ef.scope(codebase, root, ev)
+    source = el.source_state(codebase, exclude=[ev], scope=scope)
+    externals = _external_inputs(ev, root)
     summary = {"command": command, "evidence_dir": ev, "source": source, "provenance_updated": [],
                "stamped": [], "skipped": [], "stripped": [], "navigation": {"written": [], "unchanged": []},
                "decisions_recorded": [], "warnings": []}
@@ -762,21 +784,28 @@ def run(ev, command, now, codebase_arg=None) -> dict:
         if before is not None and p not in owned and not changed:
             entries[p] = before
             continue
+        if before is not None and (p not in owned or command == "adopt"):
+            # This command didn't write it (on adopt, none did): a hand-edit, or
+            # another phase's output. Only the hash and date move. Its commit
+            # and the input hashes it cites stay, so it is still compared with
+            # the code and the upstream evidence it was really derived from;
+            # re-dating them would make an edited stale file read as fresh.
+            entries[p] = {**before, "hash": h, "changed_at": now if changed else before.get("changed_at", now)}
+            continue
         entry = {"hash": h, "changed_at": now if changed else before.get("changed_at", now)}
         if a is None:
             entry["registered"] = False
         else:
             entry["phase"] = a.phase
-        vouch = command != "adopt" and (p in owned or (before is not None and changed))
+        vouch = command != "adopt" and p in owned
         if vouch:
             entry["source_commit"] = source["commit"]
             if source["dirty"] is not None:
                 entry["source_dirty"] = source["dirty"]
+            ext = {k: externals[k] for k in (a.inputs if a is not None else ()) if k in externals}
+            if ext:
+                entry["external_inputs"] = ext
             summary["provenance_updated"].append(p)
-        elif before is not None and "source_commit" in before:
-            entry["source_commit"] = before["source_commit"]
-            if isinstance(before.get("source_dirty"), bool):
-                entry["source_dirty"] = before["source_dirty"]
         if a is not None:
             inputs = _resolve_inputs(p, a, files, hashes, matches)
             if inputs:
@@ -809,15 +838,22 @@ def run(ev, command, now, codebase_arg=None) -> dict:
         elif result == "not-utf8":
             summary["skipped"].append({"path": p, "reason": result})
 
+    # Freshness as of this run; recorded in index.json, so INDEX.md and the
+    # area READMEs (also when evidence-decision re-renders them) show it.
+    freshness = ef.assess(ev, files, entries, codebase_arg)
+    summary["freshness"] = {area: f["status"] for area, f in freshness.items()}
+    if os.path.exists(_full(ev, ".gitattributes")):
+        summary["warnings"] += [a["message"] for a in ef.gitattributes_advisories(ev)]
+
     # Navigation files.
     tree = et.build_tree(ev)
-    overview, info = render_overview(ev, version, files, tree)
+    overview, info = render_overview(ev, version, files, tree, freshness)
     l1, gaps = info["l1"], info["gaps"]
     if info["l1_exists"] and not l1:
         summary["warnings"].append(L1_UNPARSED)
     for p in info["decision_problems"]:
         summary["warnings"].append(f"{p['path']}: {p['problem']}")
-    rendered = [render_area_readme(area, tree, entries, gaps, version) for area in el.AREAS]
+    rendered = [render_area_readme(area, tree, entries, gaps, version, freshness) for area in el.AREAS]
     rendered += overview
     for path, text in rendered:
         state = _write_if_changed(_full(ev, path), text)
@@ -829,6 +865,7 @@ def run(ev, command, now, codebase_arg=None) -> dict:
         "brownkit_version": version,
         "last_change_at": max(changed_ats) if changed_ats else None,
         "navigation": sorted([path for path, _ in rendered] + ["log.md", "log.jsonl"]),
+        "freshness": freshness,
         "files": entries,
     }
     text = json.dumps(index, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
@@ -867,6 +904,9 @@ def _text(summary: dict) -> str:
              f"{', dirty unknown' if src['dirty'] is None else ''})"]
     nav = summary["navigation"]
     lines.append(f"  navigation: {len(nav['written'])} written, {len(nav['unchanged'])} unchanged")
+    for area, status in summary.get("freshness", {}).items():
+        if status != "collected":
+            lines.append(f"  {area}: {status}")
     for key in ("provenance_updated", "stamped", "stripped", "decisions_recorded"):
         if summary[key]:
             lines.append(f"  {key.replace('_', ' ')}: " + ", ".join(summary[key]))

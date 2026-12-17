@@ -179,11 +179,19 @@ class Provenance(Project):
         # old l1 hash; that difference is what shows it may be out of date.
         self.index("discover", NOW_A)
         cited = self.entries()["discovery/domain-model.md"]["inputs"]
+        l1_before = self.entries()["discovery/l1-capabilities.md"]
         self.put({"discovery/l1-capabilities.md": BASE["discovery/l1-capabilities.md"] + "## BC-003: Fees\n"})
         self.commit("l1 edited")
-        self.index("report", NOW_B)
+        summary = self.index("report", NOW_B)
         self.assertEqual(self.entries()["discovery/domain-model.md"]["inputs"], cited)
-        self.assertNotEqual(self.entries()["discovery/l1-capabilities.md"]["changed_at"], NOW_A)
+        # The edited file isn't /report's: it gets a new hash and date, and
+        # keeps the commit and inputs it was produced from.
+        l1_after = self.entries()["discovery/l1-capabilities.md"]
+        self.assertEqual(l1_after["changed_at"], NOW_B)
+        self.assertNotEqual(l1_after["hash"], l1_before["hash"])
+        self.assertEqual({k: v for k, v in l1_after.items() if k not in ("hash", "changed_at")},
+                         {k: v for k, v in l1_before.items() if k not in ("hash", "changed_at")})
+        self.assertNotIn("discovery/l1-capabilities.md", summary["provenance_updated"])
 
     def test_unvouched_files_have_no_commit(self):
         self.index("discover", NOW_A)
@@ -558,6 +566,20 @@ class Schemas(Project):
                 self.assertIsInstance(entry["source_dirty"], bool, path)  # never null
             if "registered" in entry:
                 self.assertIs(entry["registered"], False)
+            for name, ref in entry.get("external_inputs", {}).items():
+                ext = entry_schema["properties"]["external_inputs"]
+                self.assertRegex(name, ext["propertyNames"]["pattern"])
+                self.assertRegex(ref, ext["additionalProperties"]["pattern"])
+        fresh_schema = schema["$defs"]["freshness"]
+        self.assertTrue(data["freshness"])
+        for area, fresh in data["freshness"].items():
+            self.assertIn(area, schema["properties"]["freshness"]["propertyNames"]["enum"])
+            self.assertLessEqual(set(fresh_schema["required"]), set(fresh), area)
+            self.assertLessEqual(set(fresh), set(fresh_schema["properties"]), area)
+            self.assertIn(fresh["status"], fresh_schema["properties"]["status"]["enum"])
+            if "reason" in fresh:
+                self.assertIn(fresh["reason"], fresh_schema["properties"]["reason"]["enum"])
+            self.assertLessEqual(len(fresh["changed_sample"]), fresh_schema["properties"]["changed_sample"]["maxItems"])
         return data
 
     def test_index_json_matches_its_schema(self):
