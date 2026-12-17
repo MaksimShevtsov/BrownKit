@@ -22,18 +22,34 @@ Output schema:
           "missed_line_ranges": ["12-18", "42"] }
       ]
     }
-  ]
+  ],
+  "excluded_files": 0
 }
+
+File entries under `.specify/` (any depth) or under the evidence dir
+(`--evidence-dir`, relative to `--root`) are dropped, as in every scan
+helper (see scan_scope): a tool run with its source set to the whole
+project (`pytest --cov=.`) also measures the installed BrownKit scripts,
+which are not the project's code. Absolute paths are made relative to
+`--root` first. When a file is dropped, the line and branch rates it was
+part of are recomputed from the remaining files' counts, so no rate
+describes a file set it wasn't measured on. `excluded_files` counts the
+dropped entries.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import scan_scope  # noqa: E402
 
 
 def _detect_format(path: Path) -> str:
@@ -124,6 +140,7 @@ def _parse_jacoco(path: Path) -> dict:
                 "lines_covered": line_c,
                 "lines_total": line_t,
                 "missed_line_ranges": _collapse_ranges(missed_lines),
+                "_br": (br_c, br_t),
             })
             pkg_line_c += line_c; pkg_line_t += line_t
             pkg_br_c += br_c; pkg_br_t += br_t
@@ -181,6 +198,7 @@ def _parse_cobertura(path: Path) -> dict:
                 "lines_covered": line_c,
                 "lines_total": line_t,
                 "missed_line_ranges": _collapse_ranges(missed),
+                "_br": (br_c, br_t),
             })
         pkg_line_c = sum(f["lines_covered"] for f in pkg_files)
         pkg_line_t = sum(f["lines_total"] for f in pkg_files)
@@ -229,6 +247,7 @@ def _parse_istanbul(path: Path) -> dict:
             "lines_covered": line_covered,
             "lines_total": line_total,
             "missed_line_ranges": _collapse_ranges(missed),
+            "_br": (br_covered, br_total),
         })
         tot_line_c += line_covered; tot_line_t += line_total
         tot_br_c += br_covered; tot_br_t += br_total
@@ -311,6 +330,51 @@ def _parse_gocover(path: Path) -> dict:
     }
 
 
+def exclude_brownkit_files(result: dict, root, evidence_dir: str) -> dict:
+    """Drop BrownKit's and spec-kit's own files from a parsed report and
+    recompute the rates they were part of (see the module docstring). The
+    private `_br` branch counts are removed from every file."""
+    ev = scan_scope.evidence_parts(root, evidence_dir)
+    dropped = 0
+    kept_packages = []
+    for pkg in result["packages"]:
+        kept = [f for f in pkg["files"] if not scan_scope.is_brownkit(scan_scope.rel_parts(f["path"], root), ev)]
+        if len(kept) == len(pkg["files"]):
+            kept_packages.append(pkg)
+            continue
+        dropped += len(pkg["files"]) - len(kept)
+        if not kept:
+            continue
+        pkg = dict(pkg, files=kept)
+        pkg["line_rate"] = _safe_rate(sum(f["lines_covered"] for f in kept), sum(f["lines_total"] for f in kept))
+        if pkg["branch_rate"] is not None:
+            pkg["branch_rate"] = _branch_rate(kept)
+        kept_packages.append(pkg)
+
+    if dropped:
+        files = [f for p in kept_packages for f in p["files"]]
+        totals = dict(result["totals"])
+        totals["line_rate"] = _safe_rate(sum(f["lines_covered"] for f in files),
+                                         sum(f["lines_total"] for f in files))
+        if totals.get("branch_rate") is not None:
+            totals["branch_rate"] = _branch_rate(files)
+        result["totals"] = totals
+        result["packages"] = kept_packages
+    for pkg in result["packages"]:
+        for f in pkg["files"]:
+            f.pop("_br", None)
+    result["excluded_files"] = dropped
+    return result
+
+
+def _branch_rate(files):
+    """Branch rate over `files` from the private per-file counts. Every
+    parser that reports a branch rate keeps them; None if one is missing."""
+    if not all("_br" in f for f in files):
+        return None
+    return _safe_rate(sum(f["_br"][0] for f in files), sum(f["_br"][1] for f in files))
+
+
 PARSERS = {
     "jacoco": _parse_jacoco,
     "cobertura": _parse_cobertura,
@@ -323,6 +387,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--report", required=True, help="Path to the coverage report.")
     ap.add_argument("--format", choices=list(PARSERS) + ["auto"], default="auto")
+    ap.add_argument("--root", default=".", help="Project root; absolute paths in the report are read "
+                                                "relative to it (default: current directory).")
+    ap.add_argument("--evidence-dir", default=scan_scope.DEFAULT_EVIDENCE_DIR,
+                    help="BrownKit's evidence dir, relative to --root; its files are dropped (default: evidence).")
     args = ap.parse_args(argv)
 
     report = Path(args.report)
@@ -335,7 +403,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     fmt = args.format if args.format != "auto" else _detect_format(report)
-    result = PARSERS[fmt](report)
+    result = exclude_brownkit_files(PARSERS[fmt](report), args.root, args.evidence_dir)
     result.update({
         "schema_version": "1.0",
         "report_path": str(report),

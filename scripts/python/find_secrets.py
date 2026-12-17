@@ -14,7 +14,12 @@ evidence is committed, pasted into reports and handed to other teams.
 
 Modes:
 
-  --root DIR       scan source code (default mode). Output JSON:
+  --root DIR       scan source code (default mode). Left out: VCS data,
+                   installed dependencies, tool caches, `.specify/` and
+                   the evidence dir (`--evidence-dir`, default
+                   `evidence`). build/, bin/, out/, dist/ and vendor/ are
+                   scanned: a secret committed there is a leak too
+                   (scan_scope.SECRET_SCAN_SKIP_DIRS). Output JSON:
                    { "schema_version", "root", "scanned_files",
                      "findings": [ { "pattern", "confidence", "file",
                                      "line", "snippet" } ] }
@@ -47,6 +52,10 @@ import stat
 import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import scan_scope  # noqa: E402
 
 # Each pattern: (name, regex, confidence). A named group `v` marks the
 # secret value inside the match (the rest, such as a key name or a URL
@@ -109,11 +118,6 @@ TEXT_EXTS = {
     ".properties", ".xml", ".sh", ".bash", ".ps1", ".tf", ".bicep", ".sql",
 }
 
-IGNORED_DIRS = {
-    ".git", "node_modules", "dist", "build", "target", "out",
-    ".gradle", ".idea", ".vscode", "__pycache__", ".venv", "venv",
-    "vendor", "bin", "obj",
-}
 
 MAX_FILE_BYTES = 2 * 1024 * 1024
 
@@ -202,11 +206,8 @@ def _snippet(line: str) -> str:
     return out if len(out) <= 200 else out[:197] + "..."
 
 
-def _iter_files(root: Path):
-    for path in root.rglob("*"):
-        parts = path.relative_to(root).parts
-        if any(p in IGNORED_DIRS for p in parts):
-            continue
+def _iter_files(root: Path, evidence_dir: str = scan_scope.DEFAULT_EVIDENCE_DIR):
+    for path in scan_scope.walk(root, evidence_dir, scan_scope.SECRET_SCAN_SKIP_DIRS):
         if not path.is_file():
             continue
         if path.suffix.lower() not in TEXT_EXTS and path.name not in {".env", "Dockerfile"}:
@@ -219,11 +220,11 @@ def _iter_files(root: Path):
         yield path
 
 
-def scan(root: Path) -> dict:
+def scan(root: Path, evidence_dir: str = scan_scope.DEFAULT_EVIDENCE_DIR) -> dict:
     root = root.resolve()
     findings = []
     scanned = 0
-    for path in _iter_files(root):
+    for path in _iter_files(root, evidence_dir):
         scanned += 1
         try:
             text = path.read_text(encoding="utf-8", errors="ignore")
@@ -370,6 +371,8 @@ def main(argv: list[str] | None = None) -> int:
                       help="Report secret values in these files or folders (never the values).")
     mode.add_argument("--mask", nargs="+", metavar="PATH",
                       help="Replace secret values in these files or folders in place.")
+    ap.add_argument("--evidence-dir", default=scan_scope.DEFAULT_EVIDENCE_DIR,
+                    help="With --root: BrownKit's evidence dir, left out of the scan (default: evidence).")
     args = ap.parse_args(argv)
 
     targets = args.check or args.mask
@@ -381,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
         result = check_paths(targets) if args.check else mask_paths(targets)
         code = 1 if result.get("hits") or result.get("errors") else 0
     else:
-        result, code = scan(Path(args.root or ".")), 0
+        result, code = scan(Path(args.root or "."), args.evidence_dir), 0
     json.dump(result, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return code

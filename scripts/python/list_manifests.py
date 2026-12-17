@@ -2,18 +2,25 @@
 """List package-manifest files for SS2 dependency-vulnerability analysis.
 
 Emits JSON on stdout: { manifests: [{ language, path, size_bytes, sha1 }] }.
-Uses the same detection catalog as detect_stack.py; duplicates logic in
-isolation so this script can be invoked standalone without importing
-detect_stack.
+Uses the same detection catalog as detect_stack.py, kept separate so this
+script runs without importing detect_stack. Which folders are read is
+shared with every scan helper (scan_scope): build output, `.specify/` and
+the evidence dir (`--evidence-dir`) are left out.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import scan_scope  # noqa: E402
 
 MANIFESTS = [
     ("java",       "pom.xml"),
@@ -40,11 +47,6 @@ MANIFESTS = [
     ("ruby",       "Gemfile.lock"),
 ]
 
-IGNORED_DIRS = {
-    ".git", "node_modules", "dist", "build", "target", "out",
-    ".gradle", ".idea", ".vscode", "__pycache__", ".venv", "venv",
-    "vendor", "bin", "obj",
-}
 
 
 def _sha1(path: Path, max_bytes: int = 4 * 1024 * 1024) -> str:
@@ -62,14 +64,14 @@ def _sha1(path: Path, max_bytes: int = 4 * 1024 * 1024) -> str:
     return h.hexdigest()
 
 
-def list_manifests(root: Path) -> list[dict]:
+def list_manifests(root: Path, evidence_dir: str = scan_scope.DEFAULT_EVIDENCE_DIR) -> list[dict]:
     root = root.resolve()
     found: list[dict] = []
     seen: set[str] = set()
+    files = list(scan_scope.walk(root, evidence_dir))
     for lang, pattern in MANIFESTS:
-        for match in root.glob(f"**/{pattern}"):
-            rel_parts = match.relative_to(root).parts
-            if any(p in IGNORED_DIRS for p in rel_parts):
+        for match in files:
+            if not fnmatch.fnmatchcase(match.name, pattern):
                 continue
             rel = str(match.relative_to(root))
             if rel in seen:
@@ -92,9 +94,11 @@ def list_manifests(root: Path) -> list[dict]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", default=".", help="Project root (default: current directory).")
+    ap.add_argument("--evidence-dir", default=scan_scope.DEFAULT_EVIDENCE_DIR,
+                    help="BrownKit's evidence dir, left out of the scan (default: evidence).")
     args = ap.parse_args(argv)
     out = {"schema_version": "1.0", "root": str(Path(args.root).resolve()),
-           "manifests": list_manifests(Path(args.root))}
+           "manifests": list_manifests(Path(args.root), args.evidence_dir)}
     json.dump(out, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0

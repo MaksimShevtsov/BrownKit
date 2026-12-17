@@ -192,7 +192,7 @@ Dimensions:
 | **Coverage gap** | `max(0, target - actual)` per level, normalized (`/ target`), averaged across unit/integration/e2e; 0 = meets target, 1 = fully uncovered | `qa_scope.coverage_targets`, `qa_context.test_coverage.*` |
 | **Testability risk** | Severity-weighted count: `blocks` = 1.0 per finding (capped 1.0), `impedes` = 0.3, `smell` = 0.1; clamp to [0,1] | `testability-findings.json` attributed to capability |
 | **Defect density** | `normalize(open_defects + 0.5 × flaky_tests, p90_across_capabilities)` | defect export + flaky history |
-| **Change velocity** | `normalize(commits_last_6mo, repo_median)` — capped at 1.0 | `scripts/bash/git-churn.sh` (preferred) or `git log` over capability's files |
+| **Change velocity** | `normalize(commits_last_6mo, repo_median)` — capped at 1.0 | `scripts/bash/git-churn.sh --evidence-dir <evidence_dir>` (preferred) or `git log` over capability's files |
 | **Environment coverage** | Fraction of declared environments NOT covered: `1 - (covered / declared)` | `qa_context.environments` |
 
 When a dimension has no input signal, set to `null` with

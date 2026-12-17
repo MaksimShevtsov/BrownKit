@@ -4,10 +4,12 @@ description: "Extract capability, security, and QA signals independently from co
 
 <!--
 Optional helpers for this phase (invoke as-needed, not all at once):
-  scripts/bash/list-manifests.sh  --root <path>                       → SS2
-  scripts/bash/find-secrets.sh    --root <path>                       → SS1
-  scripts/bash/parse-coverage.sh  --report <path> [--format <fmt>]    → QS2
+  scripts/bash/list-manifests.sh  --root <path> --evidence-dir <evidence_dir>   → SS2
+  scripts/bash/find-secrets.sh    --root <path> --evidence-dir <evidence_dir>   → SS1
+  scripts/bash/parse-coverage.sh  --report <path> --root <path> --evidence-dir <evidence_dir> [--format <fmt>] → QS2
 Each helper is also available under scripts/powershell/*.ps1.
+<evidence_dir> is context.json → evidence_dir. The helpers leave it and
+.specify/ out (BrownKit's output and the installed extensions).
 -->
 
 
@@ -232,8 +234,11 @@ top duplicates for `/discover` to resolve.
 **Credential storage** — prefer the helper over manual regex scanning:
 
 ```bash
-scripts/bash/find-secrets.sh --root ./
+scripts/bash/find-secrets.sh --root ./ --evidence-dir <evidence_dir>
 ```
+
+(`<evidence_dir>` is `context.json → evidence_dir`; every helper in this
+phase takes it, and leaves that folder and `.specify/` out.)
 
 Returns JSON findings with `file`, `line`, `pattern`, `confidence` (HIGH /
 MEDIUM / LOW), and a **masked** snippet: the value is already replaced by
@@ -273,7 +278,7 @@ Output: `evidence/security/signals/ss1-static.json`.
 **Preferred**: enumerate manifests with the helper:
 
 ```bash
-scripts/bash/list-manifests.sh --root ./
+scripts/bash/list-manifests.sh --root ./ --evidence-dir <evidence_dir>
 ```
 
 Returns a list of `{ language, path, size_bytes, sha1 }` entries. Use the
@@ -377,7 +382,7 @@ Output: `evidence/qa/test-inventory.json`.
   uniform per-package / per-file JSON:
 
   ```bash
-  scripts/bash/parse-coverage.sh --report <path> [--format jacoco|cobertura|istanbul|gocover|auto]
+  scripts/bash/parse-coverage.sh --report <path> --root ./ --evidence-dir <evidence_dir> [--format jacoco|cobertura|istanbul|gocover|auto]
   ```
 
   Supported: JaCoCo XML, Cobertura XML (incl. coverlet), Istanbul

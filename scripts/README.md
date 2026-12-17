@@ -12,9 +12,40 @@ parsers — not from a model guessing.
   none does. Commands reference one or the other per spec-kit's
   `scripts: { sh, ps }` convention.
 
-All scripts emit **JSON on stdout**. All of them except `evidence-index`
-and `evidence-decision` write **nothing** to disk, so they compose cleanly
-into shell pipelines and into command prompts.
+All scripts emit **JSON on stdout**. All of them except `evidence-index`,
+`evidence-decision` and `find-secrets --mask` write **nothing** to disk, so
+they compose cleanly into shell pipelines and into command prompts.
+`find-secrets --mask` rewrites only the files it is given, and only where
+it replaces a secret value.
+
+### Scan scope
+
+The scan helpers (`detect-stack`, `list-manifests`, `find-secrets`,
+`git-churn`, `parse-coverage`) read the project's own code, never
+BrownKit's. They share one set of rules (`python/scan_scope.py`) and take
+`--evidence-dir` (default `evidence`, relative to `--root`):
+
+- `.specify/` is left out at any depth. It is spec-kit's folder and holds
+  the installed extensions, BrownKit included with its Java/Maven sample
+  repo.
+- The evidence dir is left out only at its path from the root. A folder
+  named `evidence/` deeper in the source is product code and is scanned.
+- `detect-stack` and `list-manifests` also skip build output,
+  dependencies and tool caches (`node_modules/`, `target/`, `build/`,
+  `dist/`, `out/`, `bin/`, `obj/`, `vendor/`, `.venv/`, ...) at any depth.
+- `find-secrets` skips less: only VCS data, installed dependencies and tool
+  caches (`.git/`, `node_modules/`, `.venv/`, `venv/`, `__pycache__/`,
+  `.mypy_cache/`, `.pytest_cache/`, `.gradle/`, `.idea/`, `.vscode/`). A
+  secret is a leak wherever it is committed, and projects do commit real
+  files under `build/`, `bin/`, `out/`, `dist/` and `vendor/` (deployment
+  config, vendored code).
+- `git-churn` drops only the `.specify/` and evidence paths, before
+  counting, so committing evidence doesn't move the repo median. Commits that touched only such paths
+  don't count, and `excluded_paths` says how many paths were dropped.
+- `parse-coverage` drops only the `.specify/` and evidence file entries
+  from a report (absolute paths
+  are read relative to `--root`), recomputes the line and branch rates
+  from the remaining files' counts, and reports `excluded_files`.
 
 `evidence-index` writes only under
 `--evidence-dir`: `index.json`, `INDEX.md`, the seven area `README.md`
@@ -119,8 +150,10 @@ make it read as fresh; re-run its command to re-derive it.
 
 ```bash
 scripts/bash/detect-stack.sh --root ./
+scripts/bash/detect-stack.sh --root ./ --evidence-dir docs/brownkit-evidence
 scripts/bash/list-manifests.sh --root ./
 scripts/bash/parse-coverage.sh --report target/site/jacoco/jacoco.xml
+scripts/bash/parse-coverage.sh --report coverage.xml --root ./ --evidence-dir evidence
 scripts/bash/parse-coverage.sh --report coverage/coverage-final.json --format istanbul
 scripts/bash/find-secrets.sh --root ./
 scripts/bash/find-secrets.sh --check evidence

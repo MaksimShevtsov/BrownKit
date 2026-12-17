@@ -29,6 +29,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with a secret value was committed, pushed or shared, masking doesn't undo
   that: rotate the secret.
 
+### Fixed
+- The scan helpers read spec-kit's and BrownKit's own folders as project
+  code. In a project with BrownKit installed, `detect-stack` found the
+  Java/Maven sample repo under `.specify/extensions/brownkit/docs/examples/`,
+  so `/init` recorded Java/Maven for a Python project. `detect-stack`,
+  `list-manifests`, `find-secrets`, `git-churn` and `parse-coverage` now
+  share one scope (`scripts/python/scan_scope.py`):
+  - `.specify/` is left out at any depth, and the evidence dir at its path
+    from the root. A product folder named `evidence/` deeper in the code is
+    still scanned.
+  - Each helper takes `--evidence-dir` (default `evidence`), and the
+    commands pass `context.json → evidence_dir`.
+  - `git-churn` no longer counts evidence commits toward the repo median
+    and reports `excluded_paths`. `total_commits` no longer counts commits
+    that touched only `.specify/` or evidence paths.
+  - `parse-coverage` drops such files from a report (absolute paths are
+    read relative to its new `--root`), recomputes the rates and reports
+    `excluded_files`.
+  - Excluded folders are pruned instead of walked and filtered.
+  - `find-secrets` now also scans `build/`, `bin/`, `out/`, `dist/`,
+    `target/`, `obj/` and `vendor/`, which it used to skip. A secret
+    committed there (deployment config, vendored code) is a leak too, so
+    a re-run can report findings 1.3.0 didn't. It still skips VCS data,
+    installed dependencies (`node_modules/`, `.venv/`) and tool caches.
+
 ## [1.3.0] - 2026-12-17
 
 ### Added

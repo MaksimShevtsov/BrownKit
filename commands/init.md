@@ -53,8 +53,13 @@ parse its JSON output into `context.json.project.detected.*` and
 `workflow.json.adaptations.*`. Example:
 
 ```bash
-scripts/bash/detect-stack.sh --root ./
+scripts/bash/detect-stack.sh --root ./ --evidence-dir <evidence_dir>
 ```
+
+`<evidence_dir>` is `evidence_dir` from `brownkit-config.yml`, or
+`evidence` when it isn't set. The helper leaves that folder and `.specify/`
+out of the scan: they hold BrownKit's output and the installed extensions
+(BrownKit ships a Java/Maven sample), never the project's code.
 
 The helper reports languages, manifests, frameworks, CI platforms, frontend
 presence, DB-dependency hint, and coverage-report candidates, plus derived
