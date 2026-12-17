@@ -1,0 +1,3 @@
+# Keep the Java/Maven sample repo out of local and --dev spec-kit installs,
+# where git export-ignore does not run.
+docs/examples/

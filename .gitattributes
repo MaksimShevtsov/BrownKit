@@ -3,3 +3,8 @@
 # .specify/extensions/brownkit/, so it also protects the installed shims in a
 # project checked out with core.autocrlf=true.
 *.sh text eol=lf
+
+# Keep the Java/Maven sample repo out of release archives so installs don't
+# ship a sample project inside .specify/extensions/brownkit/.
+/docs/examples export-ignore
+/docs/examples/** export-ignore

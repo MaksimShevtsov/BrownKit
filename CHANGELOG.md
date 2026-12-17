@@ -22,6 +22,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   note to `workflow.json.notes`.
 
 ### Fixed
+- Release archives and local spec-kit installs no longer ship
+  `docs/examples/` (`.gitattributes` `export-ignore` and
+  `.extensionignore`), so installing BrownKit does not drop the
+  Java/Maven sample repo into `.specify/extensions/brownkit/`.
 - Uncommitted or modified spec-kit command files marked every run
   `source_dirty` and made areas stale or unknown. The shared scope for
   `--source-state`, `index.json` `source_dirty` and freshness now excludes
