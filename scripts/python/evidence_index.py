@@ -698,7 +698,7 @@ def manifest_navigation(files) -> dict:
         if hits and hits[0].phase == el.DECISION_PHASE:
             decisions.append(p)
     return {"index": "INDEX.md", "machine_index": "index.json", "capabilities": "capabilities.md",
-            "log": "log.jsonl", "decisions": sorted(decisions),
+            "log": "log.jsonl", "log_view": "log.md", "decisions": sorted(decisions),
             "area_indexes": sorted(f"{area}/README.md" for area in el.AREAS)}
 
 

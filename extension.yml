@@ -12,6 +12,12 @@ extension:
 
 requires:
   speckit_version: ">=0.1.0"
+  tools:
+    - name: "python"
+      version: ">=3.9"
+      required: true
+    - name: "git"
+      required: false
 
 provides:
   commands:

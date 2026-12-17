@@ -267,8 +267,8 @@ files it does not own must not appear in the evidence manifest.
    with `pass | fail | n/a`.
 2. `manifest.json` exists, validates against the sketch schema, and lists
    every artifact currently present under `evidence/`. The navigation files
-   (`INDEX.md`, `index.json`, area `README.md`s, `capabilities.md`, the run
-   log, `decisions/`) are listed under `navigation`, never under
+   (`INDEX.md`, `index.json`, area `README.md`s, `capabilities.md`, `log.jsonl`,
+   `log.md`, `decisions/`) are listed under `navigation`, never under
    `phases.*.artifacts`. Check this gate after `evidence-index --command
    finish` has run: that run fills `navigation`.
 3. Every team bundle has a `README.md` and at least one capability

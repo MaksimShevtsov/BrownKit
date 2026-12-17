@@ -20,6 +20,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   whether to continue (default: no; `--allow-dirty` skips the prompt).
   Continuing, an unavailable git status, or running outside git appends a
   note to `workflow.json.notes`.
+- `extension.yml` declares `requires.tools` (`python >=3.9` required; `git`
+  optional).
+- `manifest.json` → `navigation` now includes `log_view: "log.md"` (optional
+  in `manifest.schema.json`, so 1.3.0 manifests remain valid).
+- `README.md` notes the `Continue? [y/N]` prompt when installing via
+  `--from`.
 
 ### Fixed
 - Release archives and local spec-kit installs no longer ship

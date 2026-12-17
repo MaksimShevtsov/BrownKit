@@ -51,6 +51,8 @@ continues. The verdict itself is always computed by the
 specify extension add brownkit --from https://github.com/MaksimShevtsov/BrownKit/archive/refs/tags/v1.3.0.zip
 ```
 
+Because `--from` installs from a URL rather than a catalog, `specify extension add` asks `Continue? [y/N]` — answer `y` to proceed.
+
 ## Update
 
 The `specify extension update` command does not support external URLs, so updating requires a remove + re-add:

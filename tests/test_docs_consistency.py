@@ -46,6 +46,17 @@ class ReadmeAccuracy(unittest.TestCase):
     def test_evidence_layout_lists_scaffold(self):
         self.assertIn("scaffold/", self.readme)
 
+    def test_install_documents_confirmation_prompt(self):
+        install = self.readme.split("## Install")[1].split("## ")[0]
+        self.assertIn("Continue? [y/N]", install)
+
+
+class ExtensionManifest(unittest.TestCase):
+    def test_requires_tools_declares_python_and_git(self):
+        requires = read("extension.yml").split("requires:", 1)[1].split("provides:", 1)[0]
+        self.assertRegex(requires, r'(?s)tools:.*name:\s*"python".*version:\s*">=3\.9".*required:\s*true')
+        self.assertRegex(requires, r'(?s)tools:.*name:\s*"git".*required:\s*false')
+
 
 class PhaseDocs(unittest.TestCase):
     def test_scaffold_phase_doc_exists(self):

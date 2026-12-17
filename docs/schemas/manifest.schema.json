@@ -59,6 +59,7 @@
         "machine_index": { "type": "string" },
         "capabilities": { "type": "string" },
         "log":          { "type": "string" },
+        "log_view":     { "type": "string" },
         "decisions":    { "type": "array", "items": { "type": "string" } },
         "area_indexes": { "type": "array", "items": { "type": "string" } }
       }
