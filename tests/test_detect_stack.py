@@ -35,6 +35,7 @@ class ClassifyCommandTests(unittest.TestCase):
         )
 
 
+@unittest.skipUnless(SAMPLE.is_dir(), "sample repo not in this checkout")
 class CiExtractionTests(unittest.TestCase):
     def test_finds_jenkinsfile(self):
         names = [p.name for p in ds._ci_files(SAMPLE)]
@@ -121,6 +122,7 @@ class MultilineCiExtractionTests(unittest.TestCase):
         self.assertNotIn("|", commands)
 
 
+@unittest.skipUnless(SAMPLE.is_dir(), "sample repo not in this checkout")
 class ToolCandidateRankingTests(unittest.TestCase):
     """The sample repo has no surefire plugin in pom.xml but its Jenkinsfile
     runs `mvn -B verify` - so CI must outrank the manifest default."""
@@ -146,6 +148,7 @@ class ToolCandidateRankingTests(unittest.TestCase):
         self.assertEqual(self.cands["lint"], [])
 
 
+@unittest.skipUnless(SAMPLE.is_dir(), "sample repo not in this checkout")
 class StackAndPathCandidateTests(unittest.TestCase):
     def setUp(self):
         self.c = ds.detect(SAMPLE)["candidates"]
@@ -191,6 +194,7 @@ class DatabaseFallbackTests(unittest.TestCase):
         self.assertIn("vendor unresolved", database[0]["source"])
 
 
+@unittest.skipUnless(SAMPLE.is_dir(), "sample repo not in this checkout")
 class BackwardCompatTests(unittest.TestCase):
     def test_existing_keys_unchanged(self):
         result = ds.detect(SAMPLE)

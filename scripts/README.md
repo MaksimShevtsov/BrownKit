@@ -12,9 +12,40 @@ parsers — not from a model guessing.
   none does. Commands reference one or the other per spec-kit's
   `scripts: { sh, ps }` convention.
 
-All scripts emit **JSON on stdout**. All of them except `evidence-index`
-and `evidence-decision` write **nothing** to disk, so they compose cleanly
-into shell pipelines and into command prompts.
+All scripts emit **JSON on stdout**. All of them except `evidence-index`,
+`evidence-decision` and `find-secrets --mask` write **nothing** to disk, so
+they compose cleanly into shell pipelines and into command prompts.
+`find-secrets --mask` rewrites only the files it is given, and only where
+it replaces a secret value.
+
+### Scan scope
+
+The scan helpers (`detect-stack`, `list-manifests`, `find-secrets`,
+`git-churn`, `parse-coverage`) read the project's own code, never
+BrownKit's. They share one set of rules (`python/scan_scope.py`) and take
+`--evidence-dir` (default `evidence`, relative to `--root`):
+
+- `.specify/` is left out at any depth. It is spec-kit's folder and holds
+  the installed extensions, BrownKit included with its Java/Maven sample
+  repo.
+- The evidence dir is left out only at its path from the root. A folder
+  named `evidence/` deeper in the source is product code and is scanned.
+- `detect-stack` and `list-manifests` also skip build output,
+  dependencies and tool caches (`node_modules/`, `target/`, `build/`,
+  `dist/`, `out/`, `bin/`, `obj/`, `vendor/`, `.venv/`, ...) at any depth.
+- `find-secrets` skips less: only VCS data, installed dependencies and tool
+  caches (`.git/`, `node_modules/`, `.venv/`, `venv/`, `__pycache__/`,
+  `.mypy_cache/`, `.pytest_cache/`, `.gradle/`, `.idea/`, `.vscode/`). A
+  secret is a leak wherever it is committed, and projects do commit real
+  files under `build/`, `bin/`, `out/`, `dist/` and `vendor/` (deployment
+  config, vendored code).
+- `git-churn` drops only the `.specify/` and evidence paths, before
+  counting, so committing evidence doesn't move the repo median. Commits that touched only such paths
+  don't count, and `excluded_paths` says how many paths were dropped.
+- `parse-coverage` drops only the `.specify/` and evidence file entries
+  from a report (absolute paths
+  are read relative to `--root`), recomputes the line and branch rates
+  from the remaining files' counts, and reports `excluded_files`.
 
 `evidence-index` writes only under
 `--evidence-dir`: `index.json`, `INDEX.md`, the seven area `README.md`
@@ -76,7 +107,12 @@ The code diff runs from the repository root, limited to the codebase
 folder, so another service in the same repository never counts. It leaves
 out the evidence folder, `/scaffold`'s writes (every `written` and
 `merged` path in `scaffold/run-manifest.json`, the client paths in
-`templates/clients.yml`, and `.agents/`), the project root's `CLAUDE.md`
+`templates/clients.yml`, and `.agents/`), spec-kit's own command files
+(any file whose name starts with `speckit.` inside a top-level
+dot-folder of the project root, `.*/**/speckit.*`, which covers
+BrownKit's `speckit.brownkit.*` commands too — matched by filename
+rather than whole agent folders so `.claude/settings.json` and
+`.github/hooks/*` still count), the project root's `CLAUDE.md`
 and `AGENTS.md` (agent instructions, not analyzed code), and generated
 files at any
 depth: `node_modules/`, `target/`, `build/`, `dist/`, `out/`, `obj/`,
@@ -106,11 +142,11 @@ make it read as fresh; re-run its command to re-derive it.
 | `detect-stack` | `/init` | Read-only stack detection: languages, manifests, CI, frontend, DB dep, coverage-report candidates, adaptation hints, plus ranked tool / path / stack candidates for `/init` to resolve. |
 | `list-manifests` | `/scan` (SS2) | Enumerate every dependency manifest with size + sha1. |
 | `parse-coverage` | `/scan` (QS2) | JaCoCo / Cobertura (incl. coverlet) / Istanbul / Go cover → uniform per-package JSON. |
-| `find-secrets` | `/scan` (SS1) | Regex scan for hard-coded credentials; emits redacted snippets with HIGH/MEDIUM/LOW confidence. |
+| `find-secrets` | `/scan` (SS1); `/scan`, `/assess` (`--mask`); `validate-evidence`, `evidence-index` (check) | Regex scan for hard-coded credentials with HIGH/MEDIUM/LOW confidence. Snippets show the location and pattern, never the value: every value is replaced by `<REDACTED:pattern>`. `--check PATH...` lists secret values in files already written (`file`, `line`, `pattern`; exit 1 on any hit); `--mask PATH...` replaces them in place (through a temp file, keeping the file mode), leaves clean files untouched, and lists files it won't rewrite (not valid UTF-8, or JSON that masking would break) under `errors`. |
 | `git-churn` | `/discover` (D6a) / `/assess` | Per-file commits over a window, normalized to repo median, tiered `high/medium/low`. |
 | `validate-evidence` | `/finish` | Mechanical portion of the 14-point acceptance check. |
 | `gate-verdict` | `/gate` (hook) | Deterministic `PASS / WARN / BLOCK / NOT-ASSESSED` verdict for one capability from the `/assess` evidence tree; emits the canonical `BROWNKIT-GATE v1` verdict line the hook quotes verbatim. |
-| `evidence-tree` | every command (Preconditions); `/gate` and `/validate` (`--status`) | Read-only map of the evidence folder by area: each registered artifact as `collected` or `not-collected (run /<phase>)`, plus any `unregistered` file. `--outline` shows a file's headings (markdown) or top-level keys (JSON); `--status` gives per-area counts and live freshness (see Freshness above). Descriptions come from the artifact registry in `python/evidence_lib.py`, never from document headings. |
+| `evidence-tree` | every command (Preconditions); `/gate` and `/validate` (`--status`); `/scan` (`--source-state`) | Read-only map of the evidence folder by area: each registered artifact as `collected` or `not-collected (run /<phase>)`, plus any `unregistered` file. `--outline` shows a file's headings (markdown) or top-level keys (JSON); `--status` gives per-area counts and live freshness (see Freshness above). `--source-state` reports the analyzed code's commit and its uncommitted files, with the same exclusions as `source_dirty` in `index.json`; `/scan` asks it before scanning. It works before `/init` too. Descriptions come from the artifact registry in `python/evidence_lib.py`, never from document headings. |
 | `evidence-index` | last step of `/init`, `/scan`, `/discover`, `/report`, `/assess`, `/generate`, `/scaffold`, `/finish` | Rebuilds the navigation layer after a writing command: `index.json` (per-file hash, provenance, inputs), `INDEX.md`, area `README.md`s, `capabilities.md`, and frontmatter on the command's own markdown. `--command <phase>` vouches only for that phase's files (narrowed to `workflow.json` → `phases.<phase>.artifacts` when that list is non-empty; a phase file that changed in the run but isn't listed gets a warning, not a commit); `--command adopt` stamps every eligible file without vouching for a commit. `--command finish` also fills `manifest.json` → `navigation`. |
 | `evidence-decision` | `/assess` (`import-fp-review`, `list`); `/gate` (`list`; prints `waive` for the user) | Records decisions as files in `decisions/`: `record` (false positive, mitigated elsewhere, accepted risk on one finding), `waive` (one gate BLOCK/WARN line), `import-fp-review` (an fp-review file, see [`fp-decisions.schema.json`](../docs/schemas/fp-decisions.schema.json)), and `list` with each decision's state (active, superseded, expired) and any conflicts. |
 | `check-prompt-refs` | repo maintenance | Verify every `context.json → path` reference in `commands/*.md` resolves against `context.schema.json`. Python only — no shims. |
@@ -119,14 +155,19 @@ make it read as fresh; re-run its command to re-derive it.
 
 ```bash
 scripts/bash/detect-stack.sh --root ./
+scripts/bash/detect-stack.sh --root ./ --evidence-dir docs/brownkit-evidence
 scripts/bash/list-manifests.sh --root ./
 scripts/bash/parse-coverage.sh --report target/site/jacoco/jacoco.xml
+scripts/bash/parse-coverage.sh --report coverage.xml --root ./ --evidence-dir evidence
 scripts/bash/parse-coverage.sh --report coverage/coverage-final.json --format istanbul
 scripts/bash/find-secrets.sh --root ./
+scripts/bash/find-secrets.sh --check evidence
+scripts/bash/find-secrets.sh --mask evidence
 scripts/bash/git-churn.sh --root ./ --months 6
 scripts/bash/validate-evidence.sh --evidence-dir evidence --strict
 scripts/bash/gate-verdict.sh --capability BC-007 --l2 BC-007-03,BC-007-05
 scripts/bash/evidence-tree.sh --format text
+scripts/bash/evidence-tree.sh --source-state --format text
 scripts/bash/evidence-tree.sh --outline discovery/l1-capabilities.md --format text
 scripts/bash/evidence-index.sh --command report --format text
 scripts/bash/evidence-decision.sh record --kind false-positive --finding V-014 --capability BC-003 \

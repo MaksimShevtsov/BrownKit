@@ -62,6 +62,10 @@ Load:
 
 # Part A — Capability-Scoped Contexts
 
+In every file this command writes (contexts, briefs, prompts, spec seeds),
+never quote a secret value; record only its location (`file:line`) and
+type (the pattern name).
+
 For each capability in scope, produce a self-contained context package at:
 
 ```

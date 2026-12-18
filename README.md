@@ -48,8 +48,32 @@ continues. The verdict itself is always computed by the
 ## Install
 
 ```bash
-specify extension add brownkit --from https://github.com/MaksimShevtsov/BrownKit/archive/refs/tags/v1.3.0.zip
+specify extension add brownkit --from https://github.com/MaksimShevtsov/BrownKit/archive/refs/tags/v1.3.1.zip
 ```
+
+Because `--from` installs from a URL rather than a catalog, `specify extension add` asks `Continue? [y/N]` — answer `y` to proceed.
+
+## Before you run: keep secrets away from the agent
+
+BrownKit analyzes whatever the agent can read; controlling that access is your choice. Before running `/scan` on a repository that may hold local secret files, we recommend blocking the agent from reading them:
+
+- **Claude Code:** add `Read` deny rules to `.claude/settings.json` (using `**/` so they match at any depth; `Read` rules do not cover `Bash` commands such as `cat .env`):
+
+  ```json
+  {
+    "permissions": {
+      "deny": ["Read(**/.env)", "Read(**/.env.*)", "Read(**/.envrc)"]
+    }
+  }
+  ```
+
+- **GitHub Copilot (VS Code agent mode, Copilot CLI):** content exclusion does not reliably cover agent mode, so add a `PreToolUse` hook in `.github/hooks/` that denies reads of those files. See the example hook at [docs/examples/agent-hooks](https://github.com/MaksimShevtsov/BrownKit/tree/main/docs/examples/agent-hooks) (`docs/examples/` is excluded from release archives).
+- **Other agents:** configure their equivalent file-access deny rules or pre-tool hooks.
+- **Test it:** ask the agent to read `.env`; it should refuse.
+
+These controls block the agent's own tools, not every program it runs; keeping secrets out of the working tree is the safest setup.
+
+BrownKit's scripts do not write secret values to evidence (`find-secrets` reports file, line and type only), the prompts tell the agent not to quote them, and `validate-evidence` fails if one appears.
 
 ## Update
 
@@ -59,7 +83,7 @@ The `specify extension update` command does not support external URLs, so updati
 specify extension remove brownkit && specify extension add brownkit --from https://github.com/MaksimShevtsov/BrownKit/archive/refs/tags/v<NEW_VERSION>.zip
 ```
 
-Replace `<NEW_VERSION>` with the target version (e.g. `v1.3.0`). Check [`CHANGELOG.md`](CHANGELOG.md) for what changed between versions before updating.
+Replace `<NEW_VERSION>` with the target version (e.g. `v1.3.1`). Check [`CHANGELOG.md`](CHANGELOG.md) for what changed between versions before updating.
 
 ## Configure
 

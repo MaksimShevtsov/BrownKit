@@ -318,7 +318,8 @@ Rules:
   - `change_velocity` — computed from git log (commits over last 6 months on
     capability's files, normalized to repo median): `high` (> 2× median),
     `low` (< 0.5× median), else `medium`. Preferred source: the helper
-    `scripts/bash/git-churn.sh --root ./ --months 6`, which emits per-file
+    `scripts/bash/git-churn.sh --root ./ --months 6 --evidence-dir <evidence_dir>`
+    (`context.json → evidence_dir`), which emits per-file
     `{ commits, normalized, tier }`. Aggregate per capability by summing or
     taking the max across the capability's files.
 - **Environments** — declared (from `context.json`) vs covered per QS4.

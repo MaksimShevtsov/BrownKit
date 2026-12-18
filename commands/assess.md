@@ -80,16 +80,41 @@ Per threat finding:
     { "file": "security-signals.json", "finding_id": "SEC-SS3-017" }
   ],
   "likelihood_hint": "medium",
-  "impact_hint": "high"
+  "impact_hint": "high",
+  "confidence": "HIGH"
 }
 ```
 
-Output: `evidence/security/threats/<BC-ID>.json` — one file per capability.
-When a category yields no threat, include an explicit entry:
+`confidence` is required on every finding (`HIGH`, `MEDIUM` or `LOW`,
+uppercase), and it rates the evidence you cite:
+
+- `HIGH` only when executable code at the cited line itself shows the
+  issue or the control: a call, an assignment, a config value. Never for
+  an import, a comment, a docstring, or a string in a test fixture or an
+  example. HIGH requires at least one evidence entry with a source file
+  and a line (`line` or `lines`); a signals `finding_id` alone is not
+  enough.
+- `MEDIUM` when a pattern in the code strongly suggests it but the full
+  path isn't shown (the call is there; where its input comes from isn't).
+- `LOW` when inferred, theoretical, or dependent on runtime configuration.
+  A finding based on a comment, a docstring, a name or an example value is
+  `LOW` at most.
+
+Output: `evidence/security/threats/<BC-ID>.json` — one file per capability,
+with one entry per STRIDE category, each holding its findings:
 
 ```json
-{ "category": "Spoofing", "findings": [], "rationale": "Capability only reachable from authenticated admin routes; no external spoofing surface." }
+{
+  "capability": "BC-007",
+  "categories": [
+    { "category": "Information Disclosure", "findings": [ { "id": "T-BC-007-001", "...": "..." } ] },
+    { "category": "Spoofing", "findings": [], "rationale": "Capability only reachable from authenticated admin routes; no external spoofing surface." }
+  ]
+}
 ```
+
+When a category yields no threat, its entry has `"findings": []` and a
+`rationale`, as above.
 
 Absence-with-rationale > omission.
 
@@ -131,6 +156,13 @@ Per vulnerability:
 ```
 
 Output: `evidence/security/vulnerabilities/catalog.json`.
+
+**Secret values never enter the catalog.** For a hard-coded credential,
+never quote a secret value; record only its location (`file:line`) and
+type (the pattern name). `location`, `title` and `exploit_path` say *where*
+and *what kind*, never the value. After writing the catalog, run `scripts/bash/find-secrets.sh --mask
+evidence/security/vulnerabilities/catalog.json` (PowerShell:
+`scripts/powershell/find-secrets.ps1`).
 
 For SS2 dependency vulnerabilities, if CVE lookup was `not-collected` in
 `/scan`, attempt enrichment now if a source is available (MCP tool, offline
@@ -185,7 +217,7 @@ Dimensions:
 | **Coverage gap** | `max(0, target - actual)` per level, normalized (`/ target`), averaged across unit/integration/e2e; 0 = meets target, 1 = fully uncovered | `qa_scope.coverage_targets`, `qa_context.test_coverage.*` |
 | **Testability risk** | Severity-weighted count: `blocks` = 1.0 per finding (capped 1.0), `impedes` = 0.3, `smell` = 0.1; clamp to [0,1] | `testability-findings.json` attributed to capability |
 | **Defect density** | `normalize(open_defects + 0.5 × flaky_tests, p90_across_capabilities)` | defect export + flaky history |
-| **Change velocity** | `normalize(commits_last_6mo, repo_median)` — capped at 1.0 | `scripts/bash/git-churn.sh` (preferred) or `git log` over capability's files |
+| **Change velocity** | `normalize(commits_last_6mo, repo_median)` — capped at 1.0 | `scripts/bash/git-churn.sh --evidence-dir <evidence_dir>` (preferred) or `git log` over capability's files |
 | **Environment coverage** | Fraction of declared environments NOT covered: `1 - (covered / declared)` | `qa_context.environments` |
 
 When a dimension has no input signal, set to `null` with
@@ -421,7 +453,8 @@ without one are emitted cleanly for a human review pass.
 # Acceptance gates
 
 1. Every locked L1 has a STRIDE threat model file, with explicit rationale
-   for empty threat categories.
+   for empty threat categories, and every threat finding has a
+   `confidence` (`HIGH | MEDIUM | LOW`) that follows the rules in Phase 1.
 2. Every vulnerability has a `classification`, `location`, and at least one
    linked threat or remediation note.
 3. Every threat and vulnerability is mapped against the five control families

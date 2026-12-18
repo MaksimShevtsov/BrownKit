@@ -4,10 +4,12 @@ description: "Extract capability, security, and QA signals independently from co
 
 <!--
 Optional helpers for this phase (invoke as-needed, not all at once):
-  scripts/bash/list-manifests.sh  --root <path>                       → SS2
-  scripts/bash/find-secrets.sh    --root <path>                       → SS1
-  scripts/bash/parse-coverage.sh  --report <path> [--format <fmt>]    → QS2
+  scripts/bash/list-manifests.sh  --root <path> --evidence-dir <evidence_dir>   → SS2
+  scripts/bash/find-secrets.sh    --root <path> --evidence-dir <evidence_dir>   → SS1
+  scripts/bash/parse-coverage.sh  --report <path> --root <path> --evidence-dir <evidence_dir> [--format <fmt>] → QS2
 Each helper is also available under scripts/powershell/*.ps1.
+<evidence_dir> is context.json → evidence_dir. The helpers leave it and
+.specify/ out (BrownKit's output and the installed extensions).
 -->
 
 
@@ -34,6 +36,8 @@ analysis of a single source. Every signal you write MUST be:
 - `--only capabilities` / `--only security` / `--only qa`
 - `--skip db` / `--skip frontend`
 - `--focus apps/payments`
+- `--allow-dirty` — scan even when the code has uncommitted changes, without
+  asking (for headless runs); the note below is still written.
 
 Flags narrow scope; they do not change output schema — absent sections are
 still recorded as `not-collected`.
@@ -47,6 +51,32 @@ still recorded as `not-collected`.
 - `workflow.json.phases.init.status == "completed"`.
 - If these are not true, instruct the user to run `speckit.brownkit.init`
   and stop.
+
+## Uncommitted changes
+
+Evidence is tied to a commit, so a scan of uncommitted code can't be
+reproduced from history. Before scanning, run
+`scripts/bash/evidence-tree.sh --source-state --format text` (PowerShell:
+`scripts/powershell/evidence-tree.ps1`). It reports the analyzed code's
+commit and its uncommitted files; BrownKit's and spec-kit's own files
+(the evidence folder, `.specify/`, `/scaffold` output, spec-kit's
+`speckit.*` command files) never count.
+
+- **Uncommitted changes** (`dirty` is true): tell the user how many files
+  changed, list the ones it shows, and say the evidence will describe code
+  that no commit contains, so this baseline can't be reproduced later. Ask
+  whether to continue (default: no). With `--allow-dirty`, don't ask.
+  - **No:** stop. Write nothing.
+  - **Yes** (or `--allow-dirty`): continue, and append to
+    `workflow.json.notes`:
+    `scan: started on uncommitted changes at <commit> (<N> files); user chose to continue; baseline is not reproducible from a commit`.
+    With `--allow-dirty`, write `--allow-dirty` in place of
+    `user chose to continue`.
+- **Unknown** (`dirty` is null, git status failed): say so, continue, and
+  append `scan: git status unavailable at <commit>; uncommitted changes unknown`.
+- **No git** (`commit` is `none`): continue, and append
+  `scan: not a git work tree; baseline is not reproducible from a commit`.
+- **Clean:** continue; no note.
 
 Load `context.json` into memory. You will read:
 - `project.codebase_path`, `has_frontend`, `detected.*`
@@ -232,15 +262,30 @@ top duplicates for `/discover` to resolve.
 **Credential storage** — prefer the helper over manual regex scanning:
 
 ```bash
-scripts/bash/find-secrets.sh --root ./
+scripts/bash/find-secrets.sh --root ./ --evidence-dir <evidence_dir>
 ```
 
+(`<evidence_dir>` is `context.json → evidence_dir`; every helper in this
+phase takes it, and leaves that folder and `.specify/` out.)
+
 Returns JSON findings with `file`, `line`, `pattern`, `confidence` (HIGH /
-MEDIUM / LOW), and a **redacted** snippet. Merge into `ss1-static.json`
-under category `credential-storage`.
+MEDIUM / LOW), and a **masked** snippet: the value is already replaced by
+`<REDACTED:pattern>`. Merge into `ss1-static.json` under category
+`credential-storage`, copying the snippet as given.
 
 Scan the remaining categories (auth/authz, TLS, input validation) manually.
 For each match, record file + line + pattern name + confidence.
+
+**Secret values never enter evidence.** When you read a credential in code,
+never quote a secret value; record only its location (`file:line`) and
+type (the pattern name). Never paste the line that holds it. After writing `ss1-static.json` and `security-signals.json`, run
+
+```bash
+scripts/bash/find-secrets.sh --mask evidence/security/signals/ss1-static.json evidence/security/security-signals.json
+```
+
+(PowerShell: `scripts/powershell/find-secrets.ps1`). It masks any value
+that slipped through and changes nothing otherwise.
 
 - **AuthN/AuthZ**: Spring Security configs, `[Authorize]` attributes, Passport
   middleware, custom JWT validators, session handling, role checks.
@@ -261,7 +306,7 @@ Output: `evidence/security/signals/ss1-static.json`.
 **Preferred**: enumerate manifests with the helper:
 
 ```bash
-scripts/bash/list-manifests.sh --root ./
+scripts/bash/list-manifests.sh --root ./ --evidence-dir <evidence_dir>
 ```
 
 Returns a list of `{ language, path, size_bytes, sha1 }` entries. Use the
@@ -365,7 +410,7 @@ Output: `evidence/qa/test-inventory.json`.
   uniform per-package / per-file JSON:
 
   ```bash
-  scripts/bash/parse-coverage.sh --report <path> [--format jacoco|cobertura|istanbul|gocover|auto]
+  scripts/bash/parse-coverage.sh --report <path> --root ./ --evidence-dir <evidence_dir> [--format jacoco|cobertura|istanbul|gocover|auto]
   ```
 
   Supported: JaCoCo XML, Cobertura XML (incl. coverlet), Istanbul
@@ -422,9 +467,25 @@ Per finding:
   "file": "src/.../PaymentScheduler.cs",
   "line": 142,
   "snippet": "var now = DateTime.Now;",
-  "recommended_seam": "Inject IClock"
+  "recommended_seam": "Inject IClock",
+  "confidence": "HIGH"
 }
 ```
+
+`confidence` is required on every finding (`HIGH`, `MEDIUM` or `LOW`,
+uppercase), and it rates the evidence at `file:line`:
+
+- `HIGH` only when executable code at the cited line itself shows the
+  issue or the control: a call, an assignment, a config value. Never for
+  an import, a comment, a docstring, or a string in a test fixture or an
+  example.
+- `MEDIUM` when a pattern in the code strongly suggests it but the full
+  path isn't shown (the call is there; where its input comes from isn't).
+- `LOW` when inferred, theoretical, or dependent on runtime configuration.
+  A finding based on a comment, a docstring, a name or an example value is
+  `LOW` at most.
+
+The file is `{ "source": "...", "findings": [ ... ] }`.
 
 Output: `evidence/qa/testability/testability-findings.json`.
 
@@ -504,9 +565,13 @@ Output:
 3. Every skipped sub-step is recorded as `not-collected` with a reason in
    `workflow.json.notes`.
 4. Every security / QA finding has a file path (and line where meaningful).
+   Every testability finding has a `confidence` (`HIGH | MEDIUM | LOW`)
+   that follows the rules in QS3.
 5. Coverage records carry `"source"` and `"confidence"` fields — never bare
    percentages.
 6. `workflow.json.phases.scan.status == "completed"` and
    `phases.discover.status == "pending"`.
+7. If the code had uncommitted changes, unknown git status or no git,
+   `workflow.json.notes` says so (see "Uncommitted changes").
 
 If any gate fails, fix before returning control. Do not advance the workflow.

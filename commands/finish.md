@@ -11,6 +11,8 @@ knows exactly what it owns, where it lives, and what its security and QA
 profile looks like.
 
 You do not generate new analysis. You verify, assemble, and hand off.
+In handoff bundles and every other file you write, never quote a secret
+value; record only its location (`file:line`) and type (the pattern name).
 
 # Inputs
 
@@ -69,13 +71,13 @@ record `pass | fail | n/a` with a reason.
 | 5 | Security risk scoring complete for all capabilities. | `security/risk-scores.json` covers every locked L1 |
 | 6 | QA risk scoring complete, or explicitly `unknown` with a reason. | `qa/qa-risk-scores.json` |
 | 7 | Unified composite risk score per capability with **1–3 drivers**. | `risk/unified-risk-map.json` — validate driver count and specificity |
-| 8 | All findings traceable to evidence with confidence levels. | spot-check vulnerabilities, threats, testability findings |
+| 8 | All findings traceable to evidence with confidence levels. | `validate-evidence` checks that every threat (`T-…`) and testability (`TB-…`) finding has `confidence` `HIGH`, `MEDIUM` or `LOW` (a missing or other value fails and is named); then spot-check that the evidence supports each level |
 | 9 | Cross-capability risks identified. | `security/cross-capability-risks.json` |
 | 10 | File-to-capability coverage ≥ target. Prefers `discovery/coverage-summary.json`, falling back to a labeled `File-to-capability coverage: N%` line; an honestly reported sub-target figure with documented orphans is `needs-review`, not a flat fail. | `discovery/coverage-summary.json` (fallback: `discovery/coverage.md`) |
 | 11 | Industry blueprint comparison complete. | `discovery/blueprint-comparison.md` (unless `--no-blueprint` was used at `/discover`) |
 | 12 | Domain model generated with full code traceability. | `discovery/domain-model.md` — every BC has code paths and source links |
 | 13 | All five reports generated; SDET report includes **Not-Collected Summary**. | `reports/stakeholder-report.md`, `architect-report.md`, `dev-report.md`, `sdet-report.md`, and `security-report.md` when `/assess` ran (not `reports/README.md`, which is an index); inspect SDET report for the mandatory section |
-| 14 | All evidence preserved with full cross-referencing. | source-link audit (see Part B) |
+| 14 | All evidence preserved with full cross-referencing, and no secret value anywhere in it. | source-link audit (see Part B); `find-secrets --check` over the evidence dir (any hit fails; mask with `--mask`) |
 
 For each failing item, list:
 - the specific artifact that is missing or malformed,
@@ -265,8 +267,8 @@ files it does not own must not appear in the evidence manifest.
    with `pass | fail | n/a`.
 2. `manifest.json` exists, validates against the sketch schema, and lists
    every artifact currently present under `evidence/`. The navigation files
-   (`INDEX.md`, `index.json`, area `README.md`s, `capabilities.md`, the run
-   log, `decisions/`) are listed under `navigation`, never under
+   (`INDEX.md`, `index.json`, area `README.md`s, `capabilities.md`, `log.jsonl`,
+   `log.md`, `decisions/`) are listed under `navigation`, never under
    `phases.*.artifacts`. Check this gate after `evidence-index --command
    finish` has run: that run fills `navigation`.
 3. Every team bundle has a `README.md` and at least one capability

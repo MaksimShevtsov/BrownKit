@@ -4,6 +4,91 @@ All notable changes to BrownKit are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-18
+
+### Security
+- `find-secrets` records only the location (`file:line`) and type of each
+  finding, never its value. Evidence written by 1.3.0 or earlier may contain
+  values; `find-secrets --check evidence/` lists them and `--mask` replaces them.
+- `validate-evidence` fails if a secret value appears anywhere in the evidence folder.
+
+### Added
+- `/scan` checks for uncommitted changes before scanning via a new read-only
+  `evidence-tree --source-state` mode (works before `/init` too). When the
+  analyzed code is dirty, it reports the count and files (capped at 20),
+  warns that the baseline won't be reproducible from a commit, and asks
+  whether to continue (default: no; `--allow-dirty` skips the prompt).
+  Continuing, an unavailable git status, or running outside git appends a
+  note to `workflow.json.notes`.
+- `extension.yml` declares `requires.tools` (`python >=3.9` required; `git`
+  optional).
+- `manifest.json` → `navigation` now includes `log_view: "log.md"` (optional
+  in `manifest.schema.json`, so 1.3.0 manifests remain valid).
+- `README.md` notes the `Continue? [y/N]` prompt when installing via
+  `--from`.
+- `README.md` adds a "Before you run: keep secrets away from the agent"
+  section with an example `PreToolUse` hook in `docs/examples/agent-hooks/`
+  for blocking `.env` / `.envrc` reads.
+
+### Fixed
+- Release archives and local spec-kit installs no longer ship
+  `docs/examples/` (`.gitattributes` `export-ignore` and
+  `.extensionignore`), so installing BrownKit does not drop the
+  Java/Maven sample repo into `.specify/extensions/brownkit/`.
+- Uncommitted or modified spec-kit command files marked every run
+  `source_dirty` and made areas stale or unknown. The shared scope for
+  `--source-state`, `index.json` `source_dirty` and freshness now excludes
+  files whose name starts with `speckit.` inside a top-level dot-folder of
+  the project root (covering BrownKit's `speckit.brownkit.*` commands too),
+  while other files in agent folders (such as `.claude/settings.json` and
+  `.github/hooks/*`) still count.
+- Acceptance criterion 8 ("findings traceable with confidence levels") was
+  only a suggested spot check, and threat and testability findings had no
+  confidence field, so an agent left it out and nothing noticed. Now:
+  - `docs/schemas/threats.schema.json` and
+    `testability-findings.schema.json` define both files and require
+    `confidence` (`HIGH`, `MEDIUM` or `LOW`) on every finding.
+  - `/assess` and `/scan` name the field, add it to their examples and
+    define the levels. `HIGH` needs executable code at the cited line (a
+    call, an assignment, a config value), never an import, a comment, a
+    docstring, or a string in a test fixture or an example. A finding based
+    on a comment, a docstring, a name or an example value is `LOW` at most.
+  - `/assess` shows the threat file layout (one entry per STRIDE category),
+    which its example left open.
+  - A `HIGH` threat requires at least one evidence entry with a source
+    file and a line; a signals `finding_id` alone is not enough.
+  - `validate-evidence` checks every finding, in any file layout, and fails
+    criterion 8 naming each one without a valid confidence. Threats are
+    found by a `T-` id or a `likelihood_hint`, so every threat `/gate`
+    weighs is checked. A `HIGH` threat that cites no source line gets a
+    `high-confidence-without-source` advisory; the criterion is unchanged.
+
+  **Evidence produced by 1.3.0 fails criterion 8** until `/assess` (threats)
+  and `/scan` (testability findings) are re-run.
+- The scan helpers read spec-kit's and BrownKit's own folders as project
+  code. In a project with BrownKit installed, `detect-stack` found the
+  Java/Maven sample repo under `.specify/extensions/brownkit/docs/examples/`,
+  so `/init` recorded Java/Maven for a Python project. `detect-stack`,
+  `list-manifests`, `find-secrets`, `git-churn` and `parse-coverage` now
+  share one scope (`scripts/python/scan_scope.py`):
+  - `.specify/` is left out at any depth, and the evidence dir at its path
+    from the root. A product folder named `evidence/` deeper in the code is
+    still scanned.
+  - Each helper takes `--evidence-dir` (default `evidence`), and the
+    commands pass `context.json → evidence_dir`.
+  - `git-churn` no longer counts evidence commits toward the repo median
+    and reports `excluded_paths`. `total_commits` no longer counts commits
+    that touched only `.specify/` or evidence paths.
+  - `parse-coverage` drops such files from a report (absolute paths are
+    read relative to its new `--root`), recomputes the rates and reports
+    `excluded_files`.
+  - Excluded folders are pruned instead of walked and filtered.
+  - `find-secrets` now also scans `build/`, `bin/`, `out/`, `dist/`,
+    `target/`, `obj/` and `vendor/`, which it used to skip. A secret
+    committed there (deployment config, vendored code) is a leak too, so
+    a re-run can report findings 1.3.0 didn't. It still skips VCS data,
+    installed dependencies (`node_modules/`, `.venv/`) and tool caches.
+
 ## [1.3.0] - 2026-12-17
 
 ### Added

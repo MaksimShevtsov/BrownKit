@@ -58,6 +58,10 @@ Call this boolean **`assess_done`**. It gates the security report and the
 - **Absent signals** are rendered as `not-collected` with the specific
   reason. Never blank, never zero.
 
+- **Secrets:** never quote a secret value; record only its location
+  (`file:line`) and type (the pattern name). Evidence snippets already show
+  `<REDACTED:pattern>`; keep it that way.
+
 - **No new analysis.** If a claim is not derivable from the evidence files,
   do not write it. If the evidence is thin, say so.
 

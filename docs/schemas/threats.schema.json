@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://brownkit.dev/schemas/threats.schema.json",
+  "title": "BrownKit STRIDE threat model (one capability)",
+  "description": "evidence/security/threats/BC-NNN.json, written by /assess Phase 1: one entry per STRIDE category, each with its threat findings, or none and a rationale. Every finding carries a confidence (see docs/schemas/README.md). validate-evidence (criterion 8) and gate-verdict also read files in other layouts: they find threat findings wherever they sit, by an id starting with `T-` or a `likelihood_hint` field.",
+  "type": "object",
+  "required": ["capability", "categories"],
+  "properties": {
+    "schema_version": {"type": "string"},
+    "capability": {"type": "string", "pattern": "^BC-[0-9]{3}$"},
+    "name": {"type": "string"},
+    "categories": {"type": "array", "items": {"$ref": "#/$defs/category"}}
+  },
+  "$defs": {
+    "confidence": {
+      "description": "HIGH only when executable code at the cited line itself shows the issue or the control (a call, an assignment, a config value), never for an import, a comment, a docstring, or a string in a test fixture or example. MEDIUM when a pattern in code strongly suggests it but the full path isn't shown. LOW when inferred, theoretical or dependent on runtime configuration; a finding based on a comment, a docstring, a name or an example value is LOW at most.",
+      "enum": ["HIGH", "MEDIUM", "LOW"]
+    },
+    "stride": {
+      "enum": ["Spoofing", "Tampering", "Repudiation", "Information Disclosure", "Denial of Service", "Elevation of Privilege"]
+    },
+    "category": {
+      "type": "object",
+      "required": ["category", "findings"],
+      "properties": {
+        "category": {"$ref": "#/$defs/stride"},
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/threat"}},
+        "rationale": {"description": "Why the category has no threat; required when findings is empty.", "type": "string"}
+      },
+      "if": {"properties": {"findings": {"maxItems": 0}}},
+      "then": {"required": ["rationale"]}
+    },
+    "evidence": {
+      "type": "object",
+      "anyOf": [{"required": ["file"]}, {"required": ["finding_id"]}],
+      "properties": {
+        "file": {"type": "string"},
+        "lines": {"type": "string", "description": "A line or range, e.g. \"34\" or \"34-52\"."},
+        "line": {"type": "integer", "minimum": 1},
+        "finding_id": {"type": "string", "description": "An id in a signals file named by `file`."}
+      }
+    },
+    "threat": {
+      "type": "object",
+      "required": ["id", "capability", "category", "description", "evidence", "likelihood_hint", "impact_hint", "confidence"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^T-BC-[0-9]{3}-[0-9]{3}$"},
+        "capability": {"type": "string", "pattern": "^BC-[0-9]{3}$"},
+        "l2": {"type": "string", "pattern": "^BC-[0-9]{3}-[0-9]{2}$"},
+        "category": {"$ref": "#/$defs/stride"},
+        "description": {"type": "string"},
+        "attack_scenario": {"type": "string"},
+        "preconditions": {"type": "array", "items": {"type": "string"}},
+        "affected_assets": {"type": "array", "items": {"type": "string"}},
+        "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}},
+        "likelihood_hint": {"enum": ["low", "medium", "high"]},
+        "impact_hint": {"enum": ["low", "medium", "high"]},
+        "confidence": {"$ref": "#/$defs/confidence"}
+      }
+    }
+  }
+}

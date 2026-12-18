@@ -71,10 +71,22 @@ UNIVERSAL_AGENTS = ".agents/**"
 # Agent instructions at the project root: never analyzed code, and /scaffold
 # merges into them, so they stay out of the diff even without a run manifest.
 AGENT_INSTRUCTIONS = ("CLAUDE.md", "AGENTS.md")
+# Spec-kit's own agent command files (`specify init` and extensions write
+# `speckit.*` inside a top-level dot-folder of the project root, such as
+# `.claude/commands/speckit.plan.md` or
+# `.github/prompts/speckit.brownkit.scan.prompt.md`). Matched by filename,
+# never by whole folder, so user files (`.claude/settings.json`,
+# `.github/hooks/*`, `.github/workflows/*`) still count.
+SPECKIT_COMMANDS = ".*/**/speckit.*"
 _CLIENT_PATH = re.compile(
     r"^[ \t]+(?:skills_path|prompts_path|instructions_path):[ \t]*[\"']?([^\"'#\n]+?)[\"']?[ \t]*(?:#.*)?$",
     re.MULTILINE)
 _GLOB_SPECIAL = re.compile(r"([*?\[\]\\])")
+_COMMIT_HASH = re.compile(r"^[0-9a-f]{7,40}$", re.IGNORECASE)
+
+
+def _is_commit_hash(commit) -> bool:
+    return isinstance(commit, str) and bool(_COMMIT_HASH.match(commit))
 
 
 def _git(cwd, *args):
@@ -154,7 +166,8 @@ def scope(codebase: str, root: str, evidence_dir: str):
     `repo/service-b` never count. Left out, as glob pathspecs relative to
     the repository root: the evidence folder; /scaffold's writes (its run
     manifest and the clients.yml paths, anchored at the project root,
-    plus `.agents/`); the root CLAUDE.md and AGENTS.md; and
+    plus `.agents/`); spec-kit's `speckit.*` command files under top-level
+    dot-folders of the project root; the root CLAUDE.md and AGENTS.md; and
     GENERATED_EXCLUDES at any depth."""
     top = _git(codebase, "rev-parse", "--show-toplevel")
     if top is None or top.returncode != 0 or not top.stdout.strip():
@@ -174,12 +187,32 @@ def scope(codebase: str, root: str, evidence_dir: str):
             spec.append(f":(exclude,glob){anchor}{g}")
         for name in AGENT_INSTRUCTIONS:
             spec.append(f":(exclude,glob){anchor}{name}")
+        spec.append(f":(exclude,glob){anchor}{SPECKIT_COMMANDS}")
     for g in el.GENERATED_EXCLUDES:
         spec.append(f":(exclude,glob)**/{g}**" if g.endswith("/") else f":(exclude,glob)**/{g}")
     return {"toplevel": toplevel, "pathspec": spec}
 
 
 # --- per-file checks ------------------------------------------------------------------
+
+def uncommitted(scope_: dict) -> list:
+    """Code paths with uncommitted changes now (untracked included), using a
+    `scope()` dict. Returns [] when `scope_` is None or `git status` fails."""
+    if not scope_:
+        return []
+    st = _git(scope_["toplevel"], "status", "--porcelain", "-z", "--untracked-files=normal",
+              "--", *scope_["pathspec"])
+    paths, tokens = set(), (st.stdout.split("\0") if st is not None and st.returncode == 0 else [])
+    skip = False
+    for tok in tokens:
+        if skip:
+            skip = False
+            continue
+        if len(tok) > 3:
+            paths.add(tok[3:])
+            skip = tok[0] in "RC"  # a rename is followed by its old path
+    return sorted(paths)
+
 
 class _Context:
     """Git answers and hashes, each computed once per evaluation."""
@@ -193,31 +226,23 @@ class _Context:
         """Code paths changed in commits since `commit`, or None when the
         commit isn't in history."""
         if commit not in self._since:
-            top, spec = self.scope["toplevel"], self.scope["pathspec"]
-            ok = _git(top, "rev-parse", "--verify", "-q", commit + "^{commit}")
-            if ok is None or ok.returncode != 0:
+            if not _is_commit_hash(commit):
                 self._since[commit] = None
             else:
-                diff = _git(top, "diff", "--name-only", "--no-renames", "-z", commit, "HEAD", "--", *spec)
-                self._since[commit] = sorted(p for p in diff.stdout.split("\0") if p) \
-                    if diff is not None and diff.returncode == 0 else None
+                top, spec = self.scope["toplevel"], self.scope["pathspec"]
+                ok = _git(top, "rev-parse", "--verify", "-q", commit + "^{commit}")
+                if ok is None or ok.returncode != 0:
+                    self._since[commit] = None
+                else:
+                    diff = _git(top, "diff", "--name-only", "--no-renames", "-z", commit, "HEAD", "--", *spec)
+                    self._since[commit] = sorted(p for p in diff.stdout.split("\0") if p) \
+                        if diff is not None and diff.returncode == 0 else None
         return self._since[commit]
 
     def uncommitted(self):
         """Code paths with uncommitted changes now (untracked included)."""
         if self._dirty is None:
-            st = _git(self.scope["toplevel"], "status", "--porcelain", "-z", "--untracked-files=normal",
-                      "--", *self.scope["pathspec"])
-            paths, tokens = set(), (st.stdout.split("\0") if st is not None and st.returncode == 0 else [])
-            skip = False
-            for tok in tokens:
-                if skip:
-                    skip = False
-                    continue
-                if len(tok) > 3:
-                    paths.add(tok[3:])
-                    skip = tok[0] in "RC"  # a rename is followed by its old path
-            self._dirty = sorted(paths)
+            self._dirty = uncommitted(self.scope)
         return self._dirty
 
     def commit_age(self, commit):
@@ -227,7 +252,7 @@ class _Context:
         fewer commits. Unknown commits sort first, then by hash."""
         if commit not in self._dates:
             key = (0, 0)
-            if self.scope:
+            if self.scope and _is_commit_hash(commit):
                 top = self.scope["toplevel"]
                 date = _git(top, "show", "-s", "--format=%ct", commit + "^{commit}")
                 depth = _git(top, "rev-list", "--count", commit + "^{commit}")

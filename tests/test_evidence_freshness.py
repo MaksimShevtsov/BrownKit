@@ -209,6 +209,42 @@ class Scope(Repo):
         self.commit("nested")
         self.assertEqual(self.states()["discovery"], ("stale", "inputs-changed"))
 
+    def test_speckit_commands_do_not_stale_or_dirty_areas(self):
+        # Uncommitted and committed spec-kit command files never dirty or stale areas.
+        self.write({
+            ".claude/commands/speckit.plan.md": "plan\n",
+            ".github/prompts/speckit.brownkit.scan.prompt.md": "scan\n",
+        })
+        self.assertFalse(self.index("report")["source"]["dirty"])
+        self.assertEqual(set(self.states().values()), {("collected", None)})
+        self.commit("speckit commands")
+        self.assertEqual(set(self.states().values()), {("collected", None)})
+
+        self.write({
+            ".claude/commands/speckit.plan.md": "plan v2\n",
+            ".github/prompts/speckit.brownkit.scan.prompt.md": "scan v2\n",
+        })
+        self.assertFalse(self.index("report")["source"]["dirty"])
+        self.assertEqual(set(self.states().values()), {("collected", None)})
+        self.commit("modify speckit commands")
+        self.assertEqual(set(self.states().values()), {("collected", None)})
+
+        # Other files inside agent dot-folders still dirty the working tree.
+        for rel in (".claude/settings.json", ".github/hooks/x.json"):
+            self.write({rel: "{}\n"})
+            self.assertTrue(self.index("report")["source"]["dirty"], rel)
+            self.assertEqual(self.states()["discovery"], ("unknown", "working-tree-dirty"), rel)
+            (self.root / rel).unlink()
+            self.assertEqual(set(self.states().values()), {("collected", None)}, rel)
+
+        # `speckit.*` outside a top-level dot-folder counts as code.
+        self.write({"src/speckit.py": "x = 1\n"})
+        self.assertTrue(self.index("report")["source"]["dirty"])
+        self.assertEqual(self.states()["discovery"], ("unknown", "working-tree-dirty"))
+        self.commit("src speckit")
+        self.assertEqual(self.states()["discovery"], ("stale", "inputs-changed"))
+        self.assertEqual(self.status()["discovery"]["changed_sample"], ["src/speckit.py"])
+
 
 class HandEdits(Repo):
     """An edit to a file the indexing command didn't write keeps the file's
@@ -320,6 +356,49 @@ class Locks(Repo):
         self.assertGreaterEqual(len(statuses), 3)
         for c in calls:
             self.assertEqual(c[1], "--no-optional-locks", c)
+
+    def test_dash_prefixed_file_and_commit_are_never_git_options(self):
+        # A file named `-x` passes after `--` and is reported normally.
+        self.write({"-x": "dash file\n"})
+        self.assertEqual(self.states()["discovery"], ("unknown", "working-tree-dirty"))
+        self.assertEqual(self.status()["discovery"]["changed_sample"], ["-x"])
+        self.commit("dash file")
+        self.assertEqual(self.states()["discovery"], ("stale", "inputs-changed"))
+        self.assertEqual(self.status()["discovery"]["changed_sample"], ["-x"])
+
+        # Non-hash source_commit values in index.json are rejected before calling git.
+        for bad, expected_reason in (
+            ("--help", "source-commit-missing"),
+            ("HEAD", "source-commit-missing"),
+            ("abc;rm", "source-commit-missing"),
+            ("", "no-provenance"),
+        ):
+            index = json.loads((self.ev / "index.json").read_text())
+            for entry in index["files"].values():
+                if "source_commit" in entry:
+                    entry["source_commit"] = bad
+            (self.ev / "index.json").write_text(json.dumps(index))
+            real, calls = subprocess.run, []
+
+            def spy(args, *a, **kw):
+                if args and args[0] == "git":
+                    calls.append(list(args))
+                return real(args, *a, **kw)
+
+            with mock.patch("subprocess.run", spy):
+                self.assertEqual(self.states()["discovery"], ("unknown", expected_reason), bad)
+            if bad:
+                self.assertFalse(any(bad in arg for c in calls for arg in c), (bad, calls))
+
+        # A real short (12-char) and full (40-char) SHA both work normally.
+        full_sha = git(self.root, "rev-parse", "HEAD").strip()
+        for sha in (full_sha[:12], full_sha):
+            index = json.loads((self.ev / "index.json").read_text())
+            for entry in index["files"].values():
+                if "source_commit" in entry:
+                    entry["source_commit"] = sha
+            (self.ev / "index.json").write_text(json.dumps(index))
+            self.assertEqual(self.states()["discovery"], ("collected", None), sha)
 
     def test_ci_config_is_a_qa_input(self):
         self.write({".github/workflows/ci.yml": "on: push\n"})

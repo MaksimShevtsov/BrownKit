@@ -644,6 +644,9 @@ class Schemas(Project):
         self.assertIn("navigation", schema["properties"])
         self.assertNotIn("navigation", schema["required"])
         self.assertFalse(schema.get("additionalProperties", True))  # so the key had to be declared
+        nav_schema = schema["properties"]["navigation"]
+        self.assertIn("log_view", nav_schema["properties"])
+        self.assertNotIn("log_view", nav_schema.get("required", []))
 
     def test_finish_criterion_13_names_the_reports(self):
         row = [l for l in (ROOT / "commands/finish.md").read_text().splitlines() if l.startswith("| 13 |")][0]
@@ -674,10 +677,10 @@ class ManifestNavigation(Project):
         manifest = self.manifest()
         nav = manifest.pop("navigation")
         self.assertEqual(manifest, self.MANIFEST)
-        self.assertEqual((nav["index"], nav["machine_index"], nav["capabilities"], nav["log"]),
-                         ("INDEX.md", "index.json", "capabilities.md", "log.jsonl"))
+        self.assertEqual((nav["index"], nav["machine_index"], nav["capabilities"], nav["log"], nav["log_view"]),
+                         ("INDEX.md", "index.json", "capabilities.md", "log.jsonl", "log.md"))
         self.assertEqual(nav["area_indexes"], sorted(f"{a}/README.md" for a in el.AREAS))
-        for path in [nav["index"], nav["machine_index"], nav["log"], *nav["area_indexes"]]:
+        for path in [nav["index"], nav["machine_index"], nav["log"], nav["log_view"], *nav["area_indexes"]]:
             self.assertTrue((self.ev / path).exists(), path)
         schema = json.loads((ROOT / "docs/schemas/manifest.schema.json").read_text())["properties"]["navigation"]
         self.assertLessEqual(set(nav), set(schema["properties"]))

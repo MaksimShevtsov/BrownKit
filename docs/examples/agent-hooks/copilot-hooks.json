@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "type": "command",
+        "bash": "python3 .github/hooks/protect_secrets.py",
+        "powershell": "python .github/hooks/protect_secrets.py",
+        "cwd": ".",
+        "timeoutSec": 5
+      }
+    ]
+  }
+}

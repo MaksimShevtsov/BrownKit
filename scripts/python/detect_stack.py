@@ -12,10 +12,16 @@ No analysis. No writes.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
+import os
 import re
 import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import scan_scope  # noqa: E402
 
 # Detection catalogs --------------------------------------------------------
 
@@ -103,11 +109,8 @@ COVERAGE_CANDIDATES = [
     "htmlcov/index.html",
 ]
 
-IGNORED_DIRS = {
-    ".git", "node_modules", "dist", "build", "target", "out",
-    ".gradle", ".idea", ".vscode", "__pycache__", ".venv", "venv",
-    ".mypy_cache", ".pytest_cache", "vendor", "bin", "obj",
-}
+# Shared with the other scan helpers; see scan_scope.
+IGNORED_DIRS = scan_scope.IGNORED_DIRS
 
 # Command classification -----------------------------------------------------
 
@@ -177,12 +180,10 @@ DATABASE_DEPS = {
 }
 
 
-def _walk(root: Path):
-    root = root.resolve()
-    for path in root.rglob("*"):
-        if any(part in IGNORED_DIRS for part in path.relative_to(root).parts):
-            continue
-        yield path
+def _walk(root: Path, evidence_dir: str = scan_scope.DEFAULT_EVIDENCE_DIR):
+    """Every file of the project: see scan_scope for what is left out
+    (build output, `.specify/`, the evidence dir)."""
+    yield from scan_scope.walk(root.resolve(), evidence_dir)
 
 
 def _glob_first(root: Path, pattern: str) -> Path | None:
@@ -192,26 +193,28 @@ def _glob_first(root: Path, pattern: str) -> Path | None:
         return None
 
 
-def _find_manifests(root: Path) -> list[dict]:
+def _find_manifests(root: Path, evidence_dir: str = scan_scope.DEFAULT_EVIDENCE_DIR) -> list[dict]:
     seen: list[dict] = []
+    files = list(_walk(root, evidence_dir))
     for lang, patterns in MANIFESTS.items():
         for pat in patterns:
-            for match in root.glob(f"**/{pat}"):
-                if any(p in IGNORED_DIRS for p in match.relative_to(root).parts):
+            for match in files:
+                if not fnmatch.fnmatchcase(match.name, pat):
                     continue
                 seen.append({
                     "language": lang,
-                    "path": str(match.relative_to(root)),
+                    "path": str(match.relative_to(root.resolve())),
                     "pattern": pat,
                 })
     seen.sort(key=lambda m: (m["path"].count("/"), m["path"]))
     return seen
 
 
-def _language_mix(root: Path, sample_cap: int = 5000) -> dict[str, int]:
+def _language_mix(root: Path, sample_cap: int = 5000,
+                  evidence_dir: str = scan_scope.DEFAULT_EVIDENCE_DIR) -> dict[str, int]:
     counts: dict[str, int] = {}
     seen = 0
-    for path in _walk(root):
+    for path in _walk(root, evidence_dir):
         if not path.is_file():
             continue
         lang = EXT_TO_LANG.get(path.suffix.lower())
@@ -606,9 +609,9 @@ def _stack_candidates(root: Path, manifests: list[dict],
     return out
 
 
-def detect(root: Path) -> dict:
-    manifests = _find_manifests(root)
-    languages = _language_mix(root)
+def detect(root: Path, evidence_dir: str = scan_scope.DEFAULT_EVIDENCE_DIR) -> dict:
+    manifests = _find_manifests(root, evidence_dir)
+    languages = _language_mix(root, evidence_dir=evidence_dir)
     ci = _detect_ci(root)
     frontend = _detect_frontend(root, manifests)
     has_db_dep = _detect_db_dependency(root, manifests)
@@ -649,8 +652,10 @@ def detect(root: Path) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", default=".", help="Project root (default: current directory).")
+    ap.add_argument("--evidence-dir", default=scan_scope.DEFAULT_EVIDENCE_DIR,
+                    help="BrownKit's evidence dir, left out of the scan (default: evidence).")
     args = ap.parse_args(argv)
-    result = detect(Path(args.root).resolve())
+    result = detect(Path(args.root).resolve(), args.evidence_dir)
     json.dump(result, sys.stdout, indent=2, sort_keys=False)
     sys.stdout.write("\n")
     return 0
