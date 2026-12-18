@@ -82,6 +82,11 @@ _CLIENT_PATH = re.compile(
     r"^[ \t]+(?:skills_path|prompts_path|instructions_path):[ \t]*[\"']?([^\"'#\n]+?)[\"']?[ \t]*(?:#.*)?$",
     re.MULTILINE)
 _GLOB_SPECIAL = re.compile(r"([*?\[\]\\])")
+_COMMIT_HASH = re.compile(r"^[0-9a-f]{7,40}$", re.IGNORECASE)
+
+
+def _is_commit_hash(commit) -> bool:
+    return isinstance(commit, str) and bool(_COMMIT_HASH.match(commit))
 
 
 def _git(cwd, *args):
@@ -221,14 +226,17 @@ class _Context:
         """Code paths changed in commits since `commit`, or None when the
         commit isn't in history."""
         if commit not in self._since:
-            top, spec = self.scope["toplevel"], self.scope["pathspec"]
-            ok = _git(top, "rev-parse", "--verify", "-q", commit + "^{commit}")
-            if ok is None or ok.returncode != 0:
+            if not _is_commit_hash(commit):
                 self._since[commit] = None
             else:
-                diff = _git(top, "diff", "--name-only", "--no-renames", "-z", commit, "HEAD", "--", *spec)
-                self._since[commit] = sorted(p for p in diff.stdout.split("\0") if p) \
-                    if diff is not None and diff.returncode == 0 else None
+                top, spec = self.scope["toplevel"], self.scope["pathspec"]
+                ok = _git(top, "rev-parse", "--verify", "-q", commit + "^{commit}")
+                if ok is None or ok.returncode != 0:
+                    self._since[commit] = None
+                else:
+                    diff = _git(top, "diff", "--name-only", "--no-renames", "-z", commit, "HEAD", "--", *spec)
+                    self._since[commit] = sorted(p for p in diff.stdout.split("\0") if p) \
+                        if diff is not None and diff.returncode == 0 else None
         return self._since[commit]
 
     def uncommitted(self):
@@ -244,7 +252,7 @@ class _Context:
         fewer commits. Unknown commits sort first, then by hash."""
         if commit not in self._dates:
             key = (0, 0)
-            if self.scope:
+            if self.scope and _is_commit_hash(commit):
                 top = self.scope["toplevel"]
                 date = _git(top, "show", "-s", "--format=%ct", commit + "^{commit}")
                 depth = _git(top, "rev-list", "--count", commit + "^{commit}")

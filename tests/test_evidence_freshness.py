@@ -357,6 +357,49 @@ class Locks(Repo):
         for c in calls:
             self.assertEqual(c[1], "--no-optional-locks", c)
 
+    def test_dash_prefixed_file_and_commit_are_never_git_options(self):
+        # A file named `-x` passes after `--` and is reported normally.
+        self.write({"-x": "dash file\n"})
+        self.assertEqual(self.states()["discovery"], ("unknown", "working-tree-dirty"))
+        self.assertEqual(self.status()["discovery"]["changed_sample"], ["-x"])
+        self.commit("dash file")
+        self.assertEqual(self.states()["discovery"], ("stale", "inputs-changed"))
+        self.assertEqual(self.status()["discovery"]["changed_sample"], ["-x"])
+
+        # Non-hash source_commit values in index.json are rejected before calling git.
+        for bad, expected_reason in (
+            ("--help", "source-commit-missing"),
+            ("HEAD", "source-commit-missing"),
+            ("abc;rm", "source-commit-missing"),
+            ("", "no-provenance"),
+        ):
+            index = json.loads((self.ev / "index.json").read_text())
+            for entry in index["files"].values():
+                if "source_commit" in entry:
+                    entry["source_commit"] = bad
+            (self.ev / "index.json").write_text(json.dumps(index))
+            real, calls = subprocess.run, []
+
+            def spy(args, *a, **kw):
+                if args and args[0] == "git":
+                    calls.append(list(args))
+                return real(args, *a, **kw)
+
+            with mock.patch("subprocess.run", spy):
+                self.assertEqual(self.states()["discovery"], ("unknown", expected_reason), bad)
+            if bad:
+                self.assertFalse(any(bad in arg for c in calls for arg in c), (bad, calls))
+
+        # A real short (12-char) and full (40-char) SHA both work normally.
+        full_sha = git(self.root, "rev-parse", "HEAD").strip()
+        for sha in (full_sha[:12], full_sha):
+            index = json.loads((self.ev / "index.json").read_text())
+            for entry in index["files"].values():
+                if "source_commit" in entry:
+                    entry["source_commit"] = sha
+            (self.ev / "index.json").write_text(json.dumps(index))
+            self.assertEqual(self.states()["discovery"], ("collected", None), sha)
+
     def test_ci_config_is_a_qa_input(self):
         self.write({".github/workflows/ci.yml": "on: push\n"})
         self.commit("ci")
